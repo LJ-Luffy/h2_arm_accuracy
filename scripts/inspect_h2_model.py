@@ -99,7 +99,9 @@ def write_reference(ref, out, mesh_dir):
             if 'visual_meshes_source' in previous:
                 ref['visual_meshes_source'] = previous['visual_meshes_source']
             print('保留内置 YAML 中已有的同版本 STL 尺寸参考。')
-    out.write_text(yaml.safe_dump(ref, sort_keys=False, default_flow_style=None, width=120))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(yaml.safe_dump(ref, sort_keys=False, default_flow_style=None, width=120),
+                   encoding='utf-8')
 
 
 def bent_tip(model):
@@ -158,6 +160,12 @@ def main():
         p.error('--write-offset requires --offset')
     if args.offset and args.write_offset and args.offset.resolve() == args.write_offset.resolve():
         p.error('Use separate assembly input and resolved output paths')
+    inputs = [args.urdf, args.offset, args.bracket_stl, *(args.compare or [])]
+    outputs = [path.resolve() for path in (args.write_config, args.write_offset) if path]
+    if len(set(outputs)) != len(outputs):
+        p.error('--write-config and --write-offset require different output paths')
+    if set(outputs) & {path.resolve() for path in inputs if path}:
+        p.error('输出文件不能覆盖输入模型、装配偏移或 STL；请另选输出路径')
 
     try:
         mesh_dir = find_mesh_dir(args.urdf, args.mesh_dir)
@@ -180,17 +188,18 @@ def main():
         if args.compare:
             compare_models(model, args.compare)
         if args.offset:
-            link, mat, report = resolve_offset(yaml.safe_load(args.offset.read_text()), model)
+            link, mat, report = resolve_offset(yaml.safe_load(args.offset.read_text(encoding='utf-8-sig')), model)
             result = dict(tcp_link=link, T_tcp_rb=pose_fields(mat))
             if report:
                 result['marker_fit'] = report
             output = yaml.safe_dump(result, sort_keys=False)
             print(output)
             if args.write_offset:
-                args.write_offset.write_text(output)
+                args.write_offset.parent.mkdir(parents=True, exist_ok=True)
+                args.write_offset.write_text(output, encoding='utf-8')
         if args.write_config:
             write_reference(ref, args.write_config, mesh_dir)
-    except (ValueError, OSError, ET.ParseError) as exc:
+    except (ValueError, OSError, yaml.YAMLError, ET.ParseError) as exc:
         p.error(str(exc))
 
 

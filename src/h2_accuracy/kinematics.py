@@ -1,5 +1,7 @@
 """Column-vector transforms. T_A_B maps coordinates expressed in B into A."""
 from pathlib import Path
+from itertools import permutations
+import warnings
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -16,7 +18,10 @@ WRIST = 'right_wrist_yaw_link'
 
 
 def _vector(value, size=3):
-    a = np.asarray(value, dtype=float)
+    try:
+        a = np.asarray(value, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'Expected {size} finite coordinates, got {value}') from exc
     if a.shape != (size,) or not np.isfinite(a).all():
         raise ValueError(f'Expected {size} finite coordinates, got {value}')
     return a
@@ -29,7 +34,18 @@ def _xyz(element, key, default='0 0 0'):
 
 def urdf_chain(path, base=BASE, tip=None):
     root = ET.parse(path).getroot()
-    by_child = {j.find('child').get('link'): j for j in root.findall('joint')}
+    if root.tag != 'robot':
+        raise ValueError('URDF must have a robot root element')
+    by_child, names = {}, set()
+    for joint in root.findall('joint'):
+        parent, child = joint.find('parent'), joint.find('child')
+        name = joint.get('name')
+        if (not name or name in names or parent is None or child is None
+                or not parent.get('link') or not child.get('link')
+                or child.get('link') in by_child):
+            raise ValueError(f'URDF joint {name!r}: missing or duplicate name/parent/child')
+        names.add(name)
+        by_child[child.get('link')] = joint
     if tip is None:
         mounts = [link for link, joint in by_child.items()
                   if joint.get('type') == 'fixed' and joint.find('parent').get('link') == WRIST]
@@ -55,7 +71,10 @@ def urdf_chain(path, base=BASE, tip=None):
                      xyz=_xyz(origin, 'xyz'), rpy=_xyz(origin, 'rpy'))
         if joint['type'] != 'fixed':
             joint['axis'] = _xyz(j.find('axis'), 'xyz', '1 0 0')
-            joint['limits'] = {k: float(v) for k, v in j.find('limit').attrib.items()}
+            limit = j.find('limit')
+            if limit is None:
+                raise ValueError(f'URDF joint {joint["name"]}: missing limit element')
+            joint['limits'] = {k: float(v) for k, v in limit.attrib.items()}
         chain.append(joint)
         child = parent
     return chain[::-1]
@@ -76,18 +95,32 @@ class ArmModel:
         if self.path.suffix.lower() == '.urdf':
             self.joints = urdf_chain(self.path)
         else:
-            self.joints = yaml.safe_load(self.path.read_text())['joints']
+            config = yaml.safe_load(self.path.read_text(encoding='utf-8'))
+            if not isinstance(config, dict) or config.get('base_link', BASE) != BASE:
+                raise ValueError(f'{self.path}: expected a model mapping with base_link={BASE}')
+            self.joints = config.get('joints')
+        if not isinstance(self.joints, list) or not self.joints:
+            raise ValueError(f'{self.path}: expected a nonempty joints list')
         parent = BASE
         self.joint_names = []
         self._chain = []
+        names, links = set(), {BASE}
         for j in self.joints:
+            if (not isinstance(j, dict)
+                    or not {'name', 'type', 'parent', 'child', 'xyz', 'rpy'} <= j.keys()
+                    or any(not isinstance(j[k], str) or not j[k] for k in ('name', 'parent', 'child'))):
+                raise ValueError('Each model joint needs name, type, parent, child, xyz and rpy')
+            if j['name'] in names or j['child'] in links:
+                raise ValueError(f'Duplicate joint name or cyclic link at {j["name"]}')
+            names.add(j['name'])
+            links.add(j['child'])
             if j['parent'] != parent or j['type'] not in ('fixed', 'revolute'):
                 raise ValueError(f'Unsupported right arm chain at {j["name"]}')
             origin = _pose(_vector(j['xyz']), Rotation.from_euler('xyz', _vector(j['rpy'])).as_matrix())
             axis = None
             if j['type'] == 'revolute':
-                axis = _vector(j['axis'])
-                if not np.isclose(np.linalg.norm(axis), 1.0):
+                axis = _vector(j.get('axis'))
+                if not np.isclose(np.linalg.norm(axis), 1.0, rtol=0, atol=1e-7):
                     raise ValueError(f'Invalid axis for {j["name"]}')
                 self.joint_names.append(j['name'])
             parent = j['child']
@@ -98,6 +131,8 @@ class ArmModel:
         if parent != WRIST and (last['type'] != 'fixed' or last['parent'] != WRIST):
             raise ValueError(f'Expected {WRIST} or its fixed hand mount as the tip')
         self.tip_link = parent
+        if self.path.suffix.lower() != '.urdf' and config.get('tcp_link', parent) != parent:
+            raise ValueError('Model tcp_link does not match the last joint child')
 
     def fk(self, q, tcp_link=None):
         """Return T_torso_tcp for the selected URDF link origin."""
@@ -120,10 +155,16 @@ class ArmModel:
 def parse_pose(spec):
     if not isinstance(spec, dict) or not {'xyz_m', 'quat_xyzw'} <= spec.keys():
         raise ValueError('Supply xyz_m and quat_xyzw for this transform')
-    quat = _vector(spec['quat_xyzw'], 4)
-    if not np.isclose(np.linalg.norm(quat), 1.0, atol=1e-4):
-        raise ValueError('Expected unit quaternion [x,y,z,w]')
+    quat = unit_quaternion(spec['quat_xyzw'])
     return _pose(_vector(spec['xyz_m']), Rotation.from_quat(quat).as_matrix())
+
+
+def unit_quaternion(value, name='quaternion'):
+    """Validate configured xyzw rotations; tolerate rounding, never silently fix scale."""
+    quat = _vector(value, 4)
+    if not np.isclose(np.linalg.norm(quat), 1.0, atol=1e-4, rtol=0):
+        raise ValueError(f'{name}: expected unit quaternion [x,y,z,w]')
+    return quat
 
 
 def pose_fields(mat):
@@ -135,13 +176,39 @@ def fit_four_markers(markers):
     """Register corresponding rigid-body local sphere centres into CAD, all in metres."""
     if not isinstance(markers, dict) or len(markers) != 4:
         raise ValueError('Supply four labelled cad_m / rb_m marker centre pairs')
+    if any(not isinstance(row, dict) or not {'cad_m', 'rb_m'} <= row.keys()
+           for row in markers.values()):
+        raise ValueError('Each labelled marker needs cad_m and rb_m XYZ coordinates')
     cad = np.array([_vector(row['cad_m']) for row in markers.values()])
     rb = np.array([_vector(row['rb_m']) for row in markers.values()])
     cad0 = cad - cad.mean(axis=0)
     rb0 = rb - rb.mean(axis=0)
-    for pts in (rb0, cad0):
-        if np.linalg.matrix_rank(pts) < 2 or len(np.unique(pts, axis=0)) != 4:
-            raise ValueError('Four distinct non-collinear marker centres are required')
+    diagnostics = []
+    singular_values = {}
+    for frame, pts in [('rb', rb0), ('cad', cad0)]:
+        singular = np.linalg.svd(pts, compute_uv=False)
+        singular_values[frame] = singular.tolist()
+        if (singular[0] < 1e-8 or singular[1] < singular[0] * 1e-5
+                or len(np.unique(pts, axis=0)) != 4):
+            raise ValueError('Four distinct non-collinear marker centres are required; geometry is collapsed or nearly collinear')
+        if singular[2] < singular[0] * 1e-3:
+            diagnostics.append(f'{frame}: coplanar/nearly coplanar markers; check sphere labels and out-of-plane accuracy')
+    rb_dist = np.linalg.norm(rb[:, None] - rb[None, :], axis=2)
+    cad_dist = np.linalg.norm(cad[:, None] - cad[None, :], axis=2)
+    upper = np.triu_indices(4, 1)
+    scale_ratio = float(np.median(cad_dist[upper] / rb_dist[upper]))
+    pair_error = float(np.max(np.abs(cad_dist - rb_dist)))
+    span = float(max(cad_dist.max(), rb_dist.max()))
+    if abs(scale_ratio - 1) > .05:
+        diagnostics.append('CAD/RB pair distances have different scales; check metres versus centimetres/millimetres and sphere labels')
+    if pair_error > .02 * span:
+        diagnostics.append('CAD/RB corresponding pair distances disagree by >2% of span; check sphere labels, units and measured centres')
+    if span > 2 or span < .001:
+        diagnostics.append('Unusual marker span for a hand bracket; all cad_m/rb_m coordinates must be in metres')
+    symmetric = any(np.max(np.abs(rb_dist[np.ix_(p, p)] - rb_dist)) < .01 * rb_dist.max()
+                    for p in permutations(range(4)) if p != (0, 1, 2, 3))
+    if symmetric:
+        diagnostics.append('Near-symmetric marker layout (pair-distance ambiguity within 1% of span); verify physical sphere labels independently')
     u, _, vt = np.linalg.svd(rb0.T @ cad0)
     fix = np.diag([1, 1, np.sign(np.linalg.det(vt.T @ u.T))])
     rot = vt.T @ fix @ u.T
@@ -150,11 +217,21 @@ def fit_four_markers(markers):
     report = dict(T_cad_rb=T_cad_rb.tolist(), T_rb_cad=np.linalg.inv(T_cad_rb).tolist(),
                   residuals_m=dict(zip(markers, residuals.tolist())),
                   rms_m=float(np.sqrt(np.mean(residuals ** 2))),
-                  max_m=float(np.max(residuals)))
+                  max_m=float(np.max(residuals)),
+                  singular_values_m=singular_values,
+                  scale_ratio_cad_to_rb=scale_ratio,
+                  pair_distance_max_error_m=pair_error,
+                  near_symmetric=bool(symmetric), warnings=diagnostics)
+    if report['max_m'] > .02 * span and pair_error <= .02 * span:
+        diagnostics.append('Rigid fit residual exceeds 2% of span despite matching distances; check mirrored axes or sphere labels')
+    for message in diagnostics:
+        warnings.warn(message, UserWarning, stacklevel=2)
     return T_cad_rb, report
 
 
 def resolve_offset(spec, model=None):
+    if not isinstance(spec, dict):
+        raise ValueError('Offset YAML must contain a mapping with tcp_link and transform fields')
     link = spec.get('tcp_link')
     if not isinstance(link, str) or not link.strip():
         raise ValueError('tcp_link must name a link in the selected URDF')
@@ -176,7 +253,7 @@ def resolve_offset(spec, model=None):
 
 
 def read_offset(path, model=None):
-    link, mat, _ = resolve_offset(yaml.safe_load(Path(path).read_text()), model)
+    link, mat, _ = resolve_offset(yaml.safe_load(Path(path).read_text(encoding='utf-8-sig')), model)
     return link, mat
 
 

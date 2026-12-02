@@ -37,13 +37,15 @@ python3 -m unittest discover -s tests -v
 
 每次到位默认等待 2.5 s，取随后 1 s 的平均位置，同时用 Markley 法平均有效四元数。三阶段均可用 `--settle-s` 在 2–3 s 之间调整。时间零点与时钟速率须在采集侧对齐。实测 Motive CSV 可用 `--rigid-body H2_Right_4Ball` 明确指定刚体，三个阶段保持同一个定义。
 
+各阶段结果目录还包含 `run_metadata.yaml`，记录输入文件路径与 SHA256、实际选中的刚体、等待和取窗参数。阶段 2 的标定 YAML 另存所用模型路径和 `model_sha256`；直接使用 URDF 时该值校验 URDF，使用运动学 YAML 时校验该 YAML。自动识别出的刚体名也参与阶段 3 的一致性检查。简化 CSV 未提供刚体名时，需在采集记录中确认刚体身份。
+
 | 阶段 | 参考点和算法 | 结果文件 |
 |---|---|---|
 | 1 · RP | W 系四球刚体原点。每个点单独计算到群心距离 $l_i$，取 $RP=\bar l+3s_l$，标准差分母为 19。另给出 XYZ 峰峰值和后十次相对前十次的群心漂移。刚体原点与 TCP 有偏移时，每次到位的腕姿差异也会影响这一项 RP。 | `rp_summary.csv`、60 行 `rp_visits.csv`、三轴曲线 `rp_deviations.png` |
-| 2 · 外参 | 在工作空间内分散采 15–18 个不同姿态。每次用实测七关节角求 FK，乘安装偏移，得到胸部系的刚体原点，与动捕原点作等尺度 Kabsch 配准。有四元数时可加 `--orientation-weight 0.05` 作位姿联合精修，示例权重为 0.05 m/rad，默认仅拟合位置。留一验证每次去掉一个姿态重拟合，再预测该点。 | `world_to_torso_calib.yaml`、逐点 `calib_residuals.csv`，含拟合与留一的 RMSE、最大误差 |
-| 3 · AP | 在胸部系计算 TCP 群心减指令位置的三轴差、差值绝对量、$AP=\lVert\bar p-p_c\rVert_2$ 及本组三点各自的 RP。有目标和实测姿态时计算旋转夹角。每对点的 $AD_{ab}$ 取实测群心间距减目标间距，同时输出其绝对值。 | `ap_summary.csv`、60 行 `ap_visits.csv`、3 对 `ap_distances.csv`、`ap_errors.png` |
+| 2 · 外参 | 在工作空间内分散采 15–18 个不同姿态。每个窗内逐帧用实测七关节角求 FK，乘安装偏移，再平均预测的胸部系刚体原点，与动捕原点作等尺度 Kabsch 配准。有四元数时可加 `--orientation-weight 0.05` 作位姿联合精修，示例权重为 0.05 m/rad，默认仅拟合位置。留一验证每次去掉一个姿态重拟合，再预测该点。 | `world_to_torso_calib.yaml`、逐点 `calib_residuals.csv`，含拟合与留一的 RMSE、最大误差 |
+| 3 · AP | 每个窗内先按逐帧姿态去除安装力臂，再平均 TCP 位置。在胸部系计算 20 次 TCP 群心减指令位置的三轴差、差值绝对量、$AP=\lVert\bar p-p_c\rVert_2$ 及本组三点各自的 RP。有目标和实测姿态时计算旋转夹角。每对点的 $AD_{ab}$ 取实测群心间距减目标间距，同时输出其绝对值。 | `ap_summary.csv`、60 行 `ap_visits.csv`、3 对 `ap_distances.csv`、`ap_errors.png` |
 
-列向量约定为 `T_A_B` 把 B 系坐标变到 A 系。阶段 2 拟合 `T_world_torso`，满足 `T_world_rb ≈ T_world_torso @ FK(q) @ T_tcp_rb`。阶段 3 使用逆向外参，计算 `T_torso_tcp = T_torso_world @ T_world_rb @ inv(T_tcp_rb)`。有非零安装力臂时，阶段 3 需要动捕姿态。坐标和外参平移用 m，报告误差用 mm，姿态误差用度。
+列向量约定为 `T_A_B` 把 B 系坐标变到 A 系。阶段 2 拟合 `T_world_torso`，满足 `T_world_rb ≈ T_world_torso @ FK(q) @ T_tcp_rb`，拟合和留一残差的三轴符号均为世界系的“实测 − 预测”。阶段 3 使用逆向外参，计算 `T_torso_tcp = T_torso_world @ T_world_rb @ inv(T_tcp_rb)`，三轴偏差为胸部系的“实测 − 目标”。有非零安装力臂时，阶段 3 需要动捕姿态。坐标和外参平移用 m，报告误差用 mm，姿态误差用度。
 
 ## 到实验室后的接入顺序
 
@@ -59,5 +61,5 @@ python3 -m unittest discover -s tests -v
 | `config/` | 官方 URDF 的运动学与 STL 尺寸快照、偏移与点位模板、标定结果格式示例 |
 | `assets/h2_official/`、`assets/bracket_cad/` | 固定版本官方 H2 URDF、来源说明及待装配的 CAD 文件 |
 | `src/h2_accuracy/`、`scripts/` | FK、STL、采样与统计实现，五个命令行入口 |
-| `docs/`、`tests/test_pipeline.py` | 三份现场/模型/对接文档和自动化验证 |
+| `docs/`、`tests/` | 三份现场/模型/对接文档和流水线、几何、解析、命令行回归验证 |
 | `data/raw/`、`data/processed/`、`data/results/` | 原始 Take/日志、已核验的偏移等中间数据、分析表图；运行产物由 Git 忽略 |

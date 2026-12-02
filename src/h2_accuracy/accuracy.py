@@ -6,18 +6,31 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from .calibration import validate_transform
+from .kinematics import unit_quaternion
 from .repeatability import group_trials, plot_axes, rp_statistics, write_table
 
 
 def _measured_tcp(visit, T_torso_world, T_rb_tcp):
     p = np.asarray(visit.position, dtype=float)
+    if p.shape != (3,) or not np.isfinite(p).all():
+        raise ValueError(f'{visit.point_id}/{visit.trial}: measured position must be finite XYZ')
     observed = None
     if visit.quaternion is None:
         if np.linalg.norm(T_rb_tcp[:3, 3]) > 1e-12:
             raise ValueError(f"{visit.point_id}/{visit.trial}: nonzero lever arm needs RB orientation")
     else:
-        r_world_rb = Rotation.from_quat(visit.quaternion).as_matrix()
-        p = p + r_world_rb @ T_rb_tcp[:3, 3]
+        r_world_rb = Rotation.from_quat(unit_quaternion(
+            visit.quaternion, f'{visit.point_id}/{visit.trial} observed quaternion')).as_matrix()
+        # E[p + R l] = E[p] + E[R] l. A Markley mean rotation is suitable for
+        # orientation statistics, but projecting E[R] to SO(3) biases the TCP
+        # position whenever the bracket rotates slightly during the window.
+        mean_rotation = getattr(visit, 'mean_rotation_matrix', None)
+        if mean_rotation is None:
+            mean_rotation = r_world_rb
+        mean_rotation = np.asarray(mean_rotation, dtype=float)
+        if mean_rotation.shape != (3, 3) or not np.isfinite(mean_rotation).all():
+            raise ValueError(f'{visit.point_id}/{visit.trial}: invalid mean RB rotation matrix')
+        p = p + mean_rotation @ T_rb_tcp[:3, 3]
         observed = Rotation.from_matrix(T_torso_world[:3, :3] @ r_world_rb @ T_rb_tcp[:3, :3])
     return T_torso_world[:3, :3] @ p + T_torso_world[:3, 3], observed
 
@@ -26,17 +39,22 @@ def evaluate_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb):
     T_torso_world = validate_transform(T_torso_world, "T_torso_world")
     T_rb_tcp = np.linalg.inv(validate_transform(T_tcp_rb, "T_tcp_rb"))
     groups = group_trials(visits, "ap")
+    if (not isinstance(waypoints_ap, list)
+            or any(not isinstance(w, dict) or not isinstance(w.get('point_id'), str)
+                   or not w['point_id'] for w in waypoints_ap)):
+        raise ValueError('AP waypoints must be a list with nonempty string point_id values')
     targets = {w["point_id"]: w for w in waypoints_ap}
     if len(waypoints_ap) != 3 or set(groups) != set(targets):
         raise ValueError("AP needs exactly three waypoint IDs matching the arrival log")
     summary, rows, distances = [], [], []
     centers, commanded = {}, {}
     for name, group in groups.items():
-        target = np.asarray(targets[name]["target_position_m"], dtype=float)
+        target = np.asarray(targets[name].get("target_position_m"), dtype=float)
         if target.shape != (3,) or not np.isfinite(target).all():
             raise ValueError(f"{name}: missing or invalid target_position_m in torso frame")
         cmd_quat = targets[name].get("target_quaternion_xyzw")
-        cmd = None if cmd_quat is None else Rotation.from_quat(cmd_quat)
+        cmd = None if cmd_quat is None else Rotation.from_quat(
+            unit_quaternion(cmd_quat, f'{name} target_quaternion_xyzw'))
         measured = [_measured_tcp(v, T_torso_world, T_rb_tcp) for v in group]
         p = np.array([xyz for xyz, rot in measured])
         center = p.mean(axis=0)

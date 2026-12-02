@@ -6,45 +6,67 @@ import numpy as np
 
 
 def _triangles(data):
+    expected_size = None
     if len(data) >= 84:
         n, = struct.unpack_from('<I', data, 80)
-        if len(data) == 84 + 50 * n:
+        expected_size = 84 + 50 * n
+        if len(data) == expected_size:
             # The byte count also disambiguates binary headers beginning with 'solid'.
             return np.array([rec[3:12] for rec in struct.iter_unpack('<12fH', data[84:])],
                             dtype=float).reshape(n, 3, 3)
-    vertices = []
-    pending = None
-    for line in data.decode('ascii').splitlines():
+    try:
+        source = data.decode('ascii')
+    except UnicodeDecodeError as exc:
+        raise ValueError('Damaged binary STL: triangle count does not match file size') from exc
+    if '\x00' in source or not source.lstrip().lower().startswith('solid'):
+        raise ValueError(f'Damaged or unrecognized STL (binary size {len(data)}, '
+                         f'expected {expected_size})')
+    vertices, pending = [], []
+    state = 'solid'
+    for line in source.splitlines():
         fields = line.strip().lower().split()
         if not fields:
             continue
-        if fields[0] == 'facet':
-            if pending is not None:
-                raise ValueError('Unexpected nested ASCII STL facet')
+        if state == 'solid' and fields[0] == 'solid':
+            state = 'facet'
+        elif state == 'facet' and fields[0] == 'endsolid':
+            state = 'solid'
+        elif state == 'facet' and fields[:2] == ['facet', 'normal'] and len(fields) == 5:
+            if not np.isfinite([float(value) for value in fields[2:]]).all():
+                raise ValueError('Non-finite ASCII STL normal')
             pending = []
-        elif fields[0] == 'vertex':
-            if pending is None or len(fields) != 4:
-                raise ValueError('Malformed ASCII STL vertex')
+            state = 'loop'
+        elif state == 'loop' and fields == ['outer', 'loop']:
+            state = 'vertex'
+        elif state == 'vertex' and fields[0] == 'vertex' and len(fields) == 4:
             pending.append([float(x) for x in fields[1:]])
-        elif fields[0] == 'endfacet':
-            if pending is None or len(pending) != 3:
-                raise ValueError('Expected three vertices in an STL facet')
+            if len(pending) == 3:
+                state = 'endloop'
+        elif state == 'endloop' and fields == ['endloop']:
+            state = 'endfacet'
+        elif state == 'endfacet' and fields == ['endfacet']:
             vertices.append(pending)
-            pending = None
-    if pending is not None:
-        raise ValueError('Truncated ASCII STL facet')
-    return np.asarray(vertices)
+            state = 'facet'
+        else:
+            raise ValueError(f'Malformed ASCII STL: expected {state}, got {line.strip()!r}')
+    if state != 'solid':
+        raise ValueError(f'Truncated ASCII STL: expected {state} / endsolid')
+    return np.asarray(vertices, dtype=float)
 
 
 def stl_stats(path, scale=1.0):
     """Return axis-aligned ranges, extents and area centroid after applying scale."""
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError('scale must be a positive unit conversion factor')
-    triangles = _triangles(Path(path).read_bytes()) * scale
+    with np.errstate(over='ignore', invalid='ignore'):
+        triangles = _triangles(Path(path).read_bytes()) * scale
     if not triangles.size or not np.isfinite(triangles).all():
         raise ValueError('Empty or non-finite STL mesh')
     a, b, c = triangles.transpose(1, 0, 2)
-    areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)
+    with np.errstate(over='ignore', invalid='ignore'):
+        areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)
+    if not np.isfinite(areas).all():
+        raise ValueError('STL coordinates overflow area calculation; check mesh units')
     if not np.any(areas > 0):
         raise ValueError('STL contains no triangles of positive area')
     lo, hi = triangles.min(axis=(0, 1)), triangles.max(axis=(0, 1))

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 
 @dataclass
@@ -14,6 +15,7 @@ class Mocap:
     position: np.ndarray
     quaternion: np.ndarray | None
     period_s: float
+    rigid_body: str | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,9 @@ class Visit:
     quaternion: np.ndarray | None
     q: np.ndarray | None
     n_frames: int
+    rigid_body: str | None = None
+    mean_rotation_matrix: np.ndarray | None = None
+    joint_samples: np.ndarray | None = None
 
 
 def _csv_rows(path):
@@ -43,29 +48,45 @@ def _csv_rows(path):
 
 
 def _times(values):
-    times = np.asarray(values, dtype=float)
-    if not len(times) or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
+    try:
+        times = np.asarray(values, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("时间戳必须是数字秒，不能缺失") from exc
+    with np.errstate(over="ignore", invalid="ignore"):
+        intervals = np.diff(times)
+    if (not len(times) or not np.isfinite(times).all() or not np.isfinite(intervals).all()
+            or np.any(intervals <= 0)):
         raise ValueError("时间戳必须有限并严格递增，请核对时基和 Take 边界")
     return times
 
 
 def _numbers(rows, indices):
     # 缺失或无效的数据保留在原时间轴上，按采样窗计算有效覆盖率。
-    return np.array([[float(row[i]) if len(row) > i and row[i] else np.nan
-                      for i in indices] for row in rows], dtype=float)
+    try:
+        return np.array([[float(row[i]) if len(row) > i and row[i] else np.nan
+                          for i in indices] for row in rows], dtype=float)
+    except ValueError as exc:
+        raise ValueError("位姿列必须是数字；失跟帧请保留空字段，不要填文字") from exc
 
 
 def _motive_columns(header, rigid_body):
     # Motive 第 1 行为键值对，随后五层表头：Type,Name,ID,Position/Rotation,Axes。
     meta = {k.lower(): v.lower() for k, v in zip(header[0][::2], header[0][1::2])}
-    units = {"m": 1, "mm": .001, "cm": .01,
-             "meters": 1, "millimeters": .001, "centimeters": .01}
+    units = {"m": 1, "mm": .001, "cm": .01}
+    for word, scale in (("meter", 1), ("millimeter", .001), ("centimeter", .01)):
+        for spelling in (word, word.replace("meter", "metre")):
+            units[spelling] = units[spelling + "s"] = scale
     if meta.get("length units") not in units:
         raise ValueError("无法识别 Motive Length Units，请按 Meters 导出")
     if meta.get("coordinate space", "global") not in {"global", "world"}:
         raise ValueError("请用世界系（Global/World）导出 Motive 数据")
-    axes = header[-1]
-    types, names, _, groups = header[-5:-1]
+    axes, groups = header[-1], header[-2]
+    # ID 层有时完全为空；不能在过滤空行后继续按固定五行倒数。
+    type_row = next((i for i, row in enumerate(header[:-2])
+                     if any(value.lower() == "rigid body" for value in row[2:])), None)
+    if type_row is None or type_row + 1 >= len(header) - 2:
+        raise ValueError("Motive 表头缺少 Rigid Body 类型或刚体名称层")
+    types, names = header[type_row:type_row + 2]
     fields = {}
     current_type = current_name = group = ""
     for i in range(2, len(axes)):
@@ -76,6 +97,8 @@ def _motive_columns(header, rigid_body):
         if i < len(groups) and groups[i]:
             group = groups[i].lower()
         if current_type.lower() == "rigid body" and group in {"position", "rotation"}:
+            if not current_name:
+                raise ValueError("Motive 刚体名称不能为空")
             key = (group, axes[i].lower())
             body_fields = fields.setdefault(current_name, {})
             if key in body_fields:
@@ -96,9 +119,13 @@ def _motive_columns(header, rigid_body):
     except KeyError as exc:
         raise ValueError(f"刚体导出缺少列 {exc}") from exc
     rate = meta.get("export frame rate") or meta.get("frame rate")
-    if rate is not None and (not np.isfinite(float(rate)) or float(rate) <= 0):
-        raise ValueError("Motive 导出帧率无效")
-    return pos, quat, units[meta["length units"]], 1 / float(rate) if rate else None
+    try:
+        rate = float(rate) if rate else None
+        if rate is not None and (not np.isfinite(rate) or rate <= 0):
+            raise ValueError
+    except ValueError as exc:
+        raise ValueError("Motive 导出帧率必须为正数（可带小数）") from exc
+    return pos, quat, units[meta["length units"]], 1 / rate if rate else None, rigid_body
 
 
 def read_mocap(path, rigid_body=None):
@@ -110,29 +137,38 @@ def read_mocap(path, rigid_body=None):
     period = None
     if "time_s" in rows[0]:
         fields = rows[0]
+        required = {"time_s", "x_m", "y_m", "z_m"}
+        if len(set(fields)) != len(fields) or not required.issubset(fields):
+            raise ValueError("简化 CSV 表头缺失或重复：须有 time_s,x_m,y_m,z_m")
         idx_t = fields.index("time_s")
         pos = [fields.index(k) for k in ("x_m", "y_m", "z_m")]
         q_names = ("qx", "qy", "qz", "qw")
+        if any(k in fields for k in q_names) and not all(k in fields for k in q_names):
+            raise ValueError("简化 CSV 姿态须同时提供 qx,qy,qz,qw，或整体省略")
         quat = [fields.index(k) for k in q_names] if any(k in fields for k in q_names) else None
         valid_idx = fields.index("tracked") if "tracked" in fields else None
         body_idx = fields.index("rigid_body") if "rigid_body" in fields else None
         rows = rows[1:]
         if body_idx is not None:
+            if any(len(row) <= body_idx or not row[body_idx] for row in rows):
+                raise ValueError("简化 CSV 每行须填写 rigid_body 刚体名")
             names = {row[body_idx] for row in rows}
             if rigid_body is None and len(names) == 1:
-                rigid_body = names.pop()
-            if rigid_body is None:
-                raise ValueError("请指定简化 CSV 中的 rigid_body")
+                rigid_body = next(iter(names))
+            if rigid_body not in names:
+                raise ValueError(f"请指定简化 CSV 中的 rigid_body，候选为 {sorted(names)}")
             rows = [row for row in rows if row[body_idx] == rigid_body]
         scale = 1
     else:
         end = next((i for i, r in enumerate(rows) if len(r) >= 2 and
                     r[0].lower() == "frame" and r[1].lower().startswith("time")), None)
-        if end is None or end < 5:
+        if end is None or end < 4:
             raise ValueError("Motive CSV 必须启用多行表头，并包含 Frame 与 Time (Seconds)")
-        pos, quat, scale, period = _motive_columns(rows[:end + 1], rigid_body)
+        pos, quat, scale, period, rigid_body = _motive_columns(rows[:end + 1], rigid_body)
         idx_t = 1
         rows = rows[end + 1:]
+    if any(len(row) <= idx_t for row in rows):
+        raise ValueError("动捕数据行缺少时间戳列")
     times = _times([row[idx_t] for row in rows])
     positions = _numbers(rows, pos) * scale
     quaternions = _numbers(rows, quat) if quat is not None else None
@@ -147,7 +183,8 @@ def read_mocap(path, rigid_body=None):
             quaternions[~tracked] = np.nan
     if len(times) < 2:
         raise ValueError("动捕帧数不足")
-    return Mocap(times, positions, quaternions, period or float(np.median(np.diff(times))))
+    return Mocap(times, positions, quaternions, period or float(np.median(np.diff(times))),
+                 rigid_body)
 
 
 def _records(path, required):
@@ -164,8 +201,11 @@ def read_joints(path):
     names = [f"q{i}" for i in range(1, 8)]
     records = list(_records(path, ["time_s", *names]))
     times = _times([r["time_s"] for r in records])
-    values = np.array([[float(r[name]) if r[name] else np.nan for name in names]
-                       for r in records], dtype=float)
+    try:
+        values = np.array([[float(r[name]) if r[name] else np.nan for name in names]
+                           for r in records], dtype=float)
+    except ValueError as exc:
+        raise ValueError("q1…q7 应为弧度数字；缺失反馈请留空") from exc
     return times, values
 
 
@@ -173,7 +213,10 @@ def read_events(path):
     events = []
     seen = set()
     for r in _records(path, ["time_s", "stage", "point_id", "trial", "event"]):
-        e = Event(float(r["time_s"]), r["stage"], r["point_id"], int(r["trial"]), r["event"])
+        try:
+            e = Event(float(r["time_s"]), r["stage"], r["point_id"], int(r["trial"]), r["event"])
+        except ValueError as exc:
+            raise ValueError("事件 time_s 须为数字秒，trial 须为整数") from exc
         if not e.point_id or e.stage not in {"rp", "calib", "ap"}:
             raise ValueError(f"阶段或点名有误：{e}")
         if e.event not in {"initial", "arrived"} or e.trial < 0 or (e.event == "initial") != (e.trial == 0):
@@ -187,15 +230,23 @@ def read_events(path):
     return events
 
 
-def markley_mean(quaternions):
-    """等权平均 xyzw，符号相反的四元数代表相同姿态。"""
+def _unit_quaternions(quaternions):
     qs = np.asarray(quaternions, dtype=float)
     if qs.ndim != 2 or qs.shape[1] != 4 or not len(qs) or not np.isfinite(qs).all():
         raise ValueError("姿态需为非空、有限的 (N,4) xyzw")
-    norms = np.linalg.norm(qs, axis=1)
-    if np.any(norms < 1e-8):
+    scales = np.max(np.abs(qs), axis=1)
+    if np.any(scales == 0):
         raise ValueError("遇到零四元数")
-    qs = qs / norms[:, None]
+    qs = qs / scales[:, None]
+    norms = np.linalg.norm(qs, axis=1)
+    if np.any(scales < 1e-8 / norms):
+        raise ValueError("遇到零四元数")
+    return qs / norms[:, None]
+
+
+def markley_mean(quaternions):
+    """等权平均 xyzw，符号相反的四元数代表相同姿态。"""
+    qs = _unit_quaternions(quaternions)
     _, vectors = np.linalg.eigh(qs.T @ qs)
     result = vectors[:, -1]
     return -result if result[3] < 0 else result
@@ -209,6 +260,12 @@ def _check_coverage(t, start, end, period, label):
     gaps = np.diff(np.r_[start, t, end])
     if gaps.max() > max(2 * period, .1 * duration) + 1e-8:
         raise ValueError(f"{label} 采样窗有连续缺口，请检查时间对齐并重采")
+
+
+def _window_span(times, start, end):
+    # 只吸收浮点运算舍入（如 0.1 + 0.2），维持 [start,end) 的物理定义。
+    tolerance = 8 * np.finfo(float).eps * max(1., abs(start), abs(end))
+    return slice(*np.searchsorted(times, [start - tolerance, end - tolerance]))
 
 
 def extract_visits(mocap_path, events_path, joints_path=None, *, rigid_body=None,
@@ -236,23 +293,30 @@ def extract_visits(mocap_path, events_path, joints_path=None, *, rigid_body=None
         end = start + window_s
         if i + 1 < len(events) and end > events[i + 1].time + 1e-8:
             raise ValueError(f"{label} 取窗跨越下一到位事件")
-        span = slice(*np.searchsorted(data.time, [start, end]))
+        span = _window_span(data.time, start, end)
         times, pos = data.time[span], data.position[span]
         valid = np.isfinite(pos).all(axis=1)
         rot = data.quaternion[span] if data.quaternion is not None else None
         if rot is not None:
-            valid &= np.isfinite(rot).all(axis=1) & (np.linalg.norm(rot, axis=1) > 1e-8)
+            # hypot.reduce 避免巨大但有限的非单位四元数在平方时溢出。
+            valid &= np.isfinite(rot).all(axis=1) & (np.hypot.reduce(rot, axis=1) >= 1e-8)
         _check_coverage(times[valid], start, end, data.period_s, label + " 动捕")
         orientation = markley_mean(rot[valid]) if rot is not None else None
+        # 平均旋转的矩阵用于逐帧力臂平移的精确均值，本身不必属于 SO(3)。
+        mean_rotation = (Rotation.from_quat(_unit_quaternions(rot[valid])).as_matrix().mean(axis=0)
+                         if rot is not None else None)
         q = None
+        joint_samples = None
         if joints is not None:
             jt, values = joints
-            span = slice(*np.searchsorted(jt, [start, end]))
+            span = _window_span(jt, start, end)
             good = np.isfinite(values[span]).all(axis=1)
             _check_coverage(jt[span][good], start, end, joint_period, label + " 关节")
-            q = values[span][good].mean(axis=0)
+            joint_samples = values[span][good]
+            q = joint_samples.mean(axis=0)
         visits.append(Visit(e.stage, e.point_id, e.trial, pos[valid].mean(axis=0),
-                            orientation, q, int(valid.sum())))
+                            orientation, q, int(valid.sum()), data.rigid_body,
+                            mean_rotation, joint_samples))
     if not visits:
         raise ValueError(f"未找到可分析的到位事件，stage={stage}")
     return visits

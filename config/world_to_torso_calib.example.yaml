@@ -6,7 +6,11 @@ tcp_link: right_hand_link
 T_tcp_rb: null           # 在 TCP 系表达刚体的姿态与原点（标定时记录的安装关系）
 T_world_torso: null      # p_world = T_world_torso @ p_torso，输入输出为齐次列向量
 T_torso_world: null      # 上式逆变换，阶段 3 使用
+convention: 'p_world = T_world_torso @ p_torso (homogeneous column, meters)'
+residual_convention: 'measured_world - predicted_world (mm)'
 model_source: null
+model_sha256: null       # model_source 实际输入文件（URDF 或 YAML）的 SHA256
+inputs: {}              # 输入名 -> {path: 实际路径, sha256: 文件校验值}
 rigid_body: null
 n_poses: null
 orientation_weight_m_per_rad: 0.0
@@ -16,4 +20,4 @@ rmse_mm: null
 max_error_mm: null
 loocv_rmse_mm: null
 loocv_max_error_mm: null
-residuals: []            # 每姿态的拟合/留一误差，拟合预测减实测；可用时含夹角 deg
+residuals: []            # 每姿态的拟合/留一误差，实测减预测；可用时含夹角 deg

@@ -7,16 +7,20 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
 from .repeatability import write_table
+from .kinematics import unit_quaternion
 
 
 def validate_transform(value, name):
-    t = np.asarray(value, dtype=float)
+    try:
+        t = np.asarray(value, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name}: expected finite 4x4 matrix") from exc
     if t.shape != (4, 4) or not np.isfinite(t).all():
         raise ValueError(f"{name}: expected finite 4x4 matrix")
     r = t[:3, :3]
-    if (not np.allclose(t[3], [0, 0, 0, 1], atol=1e-8)
-            or not np.allclose(r.T @ r, np.eye(3), atol=1e-7)
-            or not np.isclose(np.linalg.det(r), 1, atol=1e-7)):
+    if (not np.allclose(t[3], [0, 0, 0, 1], atol=1e-8, rtol=0)
+            or not np.allclose(r.T @ r, np.eye(3), atol=1e-7, rtol=0)
+            or not np.isclose(np.linalg.det(r), 1, atol=1e-7, rtol=0)):
         raise ValueError(f"{name}: invalid rigid transform")
     return t
 
@@ -30,6 +34,16 @@ def _positions(values, name):
     if singular[0] < 1e-8 or singular[1] < singular[0] * 1e-5:
         raise ValueError(f"{name}: geometry is collinear or collapsed")
     return p
+
+
+def _rotations(values, count, name):
+    matrices = np.asarray(values, dtype=float)
+    if matrices.shape != (count, 3, 3) or not np.isfinite(matrices).all():
+        raise ValueError(f'{name}: expected {count} finite 3x3 rotation matrices')
+    if (not np.allclose(matrices.swapaxes(1, 2) @ matrices, np.eye(3), atol=1e-7, rtol=0)
+            or not np.allclose(np.linalg.det(matrices), 1, atol=1e-7, rtol=0)):
+        raise ValueError(f'{name}: matrices must be proper orthonormal rotations (det=+1)')
+    return Rotation.from_matrix(matrices)
 
 
 def fit_transform(source, target, source_rotations=None, target_rotations=None,
@@ -48,9 +62,8 @@ def fit_transform(source, target, source_rotations=None, target_rotations=None,
     if orientation_weight:
         if source_rotations is None or target_rotations is None:
             raise ValueError("orientation refinement requires every rigid-body quaternion")
-        sr, dr = Rotation.from_matrix(source_rotations), Rotation.from_matrix(target_rotations)
-        if len(sr) != len(src) or len(dr) != len(dst):
-            raise ValueError("orientation correspondence count mismatch")
+        sr = _rotations(source_rotations, len(src), 'torso orientations')
+        dr = _rotations(target_rotations, len(dst), 'world orientations')
 
         def residual(v):
             rot = Rotation.from_rotvec(v)
@@ -74,18 +87,38 @@ def _angle_deg(reference, prediction):
 
 
 def calibrate(visits, model, tcp_link, T_tcp_rb, orientation_weight=0.0):
+    T_tcp_rb = validate_transform(T_tcp_rb, 'T_tcp_rb')
     samples = [v for v in visits if v.stage == "calib"]
-    if not 15 <= len(samples) <= 18 or len({v.point_id for v in samples}) != len(samples):
-        raise ValueError("calibration requires 15..18 distinct point IDs, one visit per pose")
-    if any(v.q is None for v in samples):
+    if (not 15 <= len(samples) <= 18 or len({v.point_id for v in samples}) != len(samples)
+            or any(v.trial != 1 for v in samples)):
+        raise ValueError("calibration requires 15..18 distinct point IDs, one trial=1 visit per pose")
+    if any(v.q is None and getattr(v, 'joint_samples', None) is None for v in samples):
         raise ValueError("every calibration visit requires synchronized measured joint angles")
-    predictions = np.stack([model.predict_rb(v.q, T_tcp_rb, tcp_link) for v in samples])
+    predictions = []
+    for visit in samples:
+        joint_samples = getattr(visit, 'joint_samples', None)
+        if joint_samples is None:
+            predictions.append(model.predict_rb(visit.q, T_tcp_rb, tcp_link))
+            continue
+        joint_samples = np.asarray(joint_samples, dtype=float)
+        if (joint_samples.ndim != 2 or joint_samples.shape[1] != 7
+                or not len(joint_samples) or not np.isfinite(joint_samples).all()):
+            raise ValueError(f'{visit.point_id}: joint_samples must contain finite Nx7 measured angles')
+        # FK is nonlinear: evaluate every valid feedback sample before averaging,
+        # matching the mocap window rather than applying FK to average angles.
+        frame_poses = np.stack([model.predict_rb(q, T_tcp_rb, tcp_link) for q in joint_samples])
+        predicted = np.eye(4)
+        predicted[:3, 3] = frame_poses[:, :3, 3].mean(axis=0)
+        predicted[:3, :3] = Rotation.from_matrix(frame_poses[:, :3, :3]).mean().as_matrix()
+        predictions.append(predicted)
+    predictions = np.stack(predictions)
     src, sr = predictions[:, :3, 3], predictions[:, :3, :3]
     dst = np.asarray([v.position for v in samples])
     poses = predictions[:, :3].reshape(len(samples), -1)
     if len(np.unique(np.round(poses, decimals=8), axis=0)) < len(src):
         raise ValueError("calibration poses must be distinct")
-    dr = [None if v.quaternion is None else Rotation.from_quat(v.quaternion).as_matrix()
+    dr = [None if v.quaternion is None else Rotation.from_quat(
+        unit_quaternion(v.quaternion, f'{v.point_id} observed quaternion')).as_matrix()
           for v in samples]
     if orientation_weight and any(x is None for x in dr):
         raise ValueError("all calibration poses need quaternions for orientation refinement")
@@ -101,7 +134,7 @@ def calibrate(visits, model, tcp_link, T_tcp_rb, orientation_weight=0.0):
         held = solve(indices[indices != i])
         row = dict(point_id=visit.point_id, n_frames=visit.n_frames)
         for prefix, transform in [("", t), ("loocv_", held)]:
-            diff = (transform[:3, :3] @ src[i] + transform[:3, 3] - dst[i]) * 1000
+            diff = (dst[i] - (transform[:3, :3] @ src[i] + transform[:3, 3])) * 1000
             for axis, value in zip("xyz", diff):
                 row[f"{prefix}d{axis}_mm"] = float(value)
             row[f"{prefix}error_mm"] = float(np.linalg.norm(diff))
@@ -112,6 +145,7 @@ def calibrate(visits, model, tcp_link, T_tcp_rb, orientation_weight=0.0):
                   T_tcp_rb=np.asarray(T_tcp_rb).tolist(),
                   T_world_torso=t.tolist(), T_torso_world=np.linalg.inv(t).tolist(),
                   convention="p_world = T_world_torso @ p_torso (homogeneous column, meters)",
+                  residual_convention="measured_world - predicted_world (mm)",
                   n_poses=len(samples), orientation_weight_m_per_rad=float(orientation_weight))
     for prefix in ["", "loocv_"]:
         errors = np.array([row[f"{prefix}error_mm"] for row in rows])
@@ -142,6 +176,6 @@ def load_calibration(path, tcp_link, T_tcp_rb, *, rigid_body=None):
         raise ValueError("TCP frame or rigid-body offset changed since calibration")
     forward = validate_transform(cfg.get("T_world_torso"), "T_world_torso")
     inverse = validate_transform(cfg.get("T_torso_world"), "T_torso_world")
-    if not np.allclose(forward @ inverse, np.eye(4), atol=1e-7):
+    if not np.allclose(forward @ inverse, np.eye(4), atol=1e-7, rtol=0):
         raise ValueError("calibration matrices are not inverses")
     return inverse

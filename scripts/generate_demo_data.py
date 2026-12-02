@@ -14,6 +14,7 @@ from scipy.spatial.transform import Rotation
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from h2_accuracy.kinematics import ArmModel, DEFAULT_URDF
+from _analysis_cli import run
 
 
 def pose(xyz_m, rpy_deg):
@@ -119,11 +120,17 @@ def generate(out, model_path, seed):
     json_file(out / "truth.json", truth)
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="合成数据目录（同名的演练文件将更新）")
     parser.add_argument("--model", type=Path, default=DEFAULT_URDF)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
+    if args.seed < 0:
+        parser.error("--seed 须为非负整数")
     generate(args.out, args.model, args.seed)
     print(f"合成数据和真值已写入 {args.out}")
+
+
+if __name__ == "__main__":
+    run(main)

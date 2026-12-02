@@ -83,7 +83,7 @@ python3 scripts/inspect_h2_model.py --urdf assets/h2_official/H2.urdf \
 2. 加载手掌网格、核对安装面法向及止转方向，并将连接件放到实际装配的位置。以选定 TCP 为参考，读出 CAD 原点的 xyz 和 CAD 三轴的朝向，填写 `T_tcp_cad`。旋转矩阵的三列是 CAD 的 +X、+Y、+Z 在 TCP 系中的方向。配置要求米和单位四元数 (x,y,z,w)。把四个实际球与 CAD 球面一一编号，测**球心**，不取球面顶端或安装孔中心。几何设计与实物的加工、装配差异会直接进入 TCP 偏移。
 3. 在 Motive 创建、命名刚体，保留一次完整的定义并记录版本。若软件中的 pivot 与 CAD 原点、三根轴都已对齐且经过球心复核，填入 `T_cad_rb` 的单位变换并设 `markers: null`。若已知 CAD 到 RB 的相对姿态和偏移，也可以直接填写相应数值。
 4. 保留 Motive 原有 pivot 时，将 `T_cad_rb` 保持为 null。为每个球填写 CAD 系 `cad_m` 和同一个球在刚体系下的 `rb_m`。若只有世界系球心，取同帧刚体位姿 (R,t) 计算 `p_rb = R.T @ (p_world - t)`；可在多个清晰静止帧内取均值。先比对六条球心距以核实单位、球号及镜像问题。使用非对称布局，给球号标注实物照片。
-5. 执行下方命令。程序在球对模式下计算适当旋转（行列式 +1）、位移和每球拟合残差，再输出 `T_tcp_rb = T_tcp_cad @ T_cad_rb`。输出的 `marker_fit` 给出两个方向的 4×4 矩阵 `T_cad_rb` 和 `T_rb_cad`（平移为米），以及球心配准的米制 RMS 与最大值。要在原刚体系内定位 CAD 原点，读取 `T_rb_cad` 最右列的前三个数；前三列给出 CAD 轴的方向。异常时先查球号、单位和安装方向。结果与输入装配文件分开保存。
+5. 执行下方命令。程序在球对模式下计算适当旋转（行列式 +1）、位移和每球拟合残差，再输出 `T_tcp_rb = T_tcp_cad @ T_cad_rb`。输出的 `marker_fit` 给出两个方向的 4×4 矩阵 `T_cad_rb` 和 `T_rb_cad`（平移为米），以及球心配准的米制 RMS 与最大值。另有两组中心化球心的 `singular_values_m`、六条对应边长比的中位数 `scale_ratio_cad_to_rb`、最大边长差 `pair_distance_max_error_m`、`near_symmetric` 与 `warnings`。共线或近共线会拒绝；共面、近对称、边长和尺度异常会提示核对。**共面但不共线的已知球号仍可求适当旋转；对称布局仅凭拟合误差不能排除错号。** 这些提示是输入诊断，不能替代实验容差验收。要在原刚体系内定位 CAD 原点，读取 `T_rb_cad` 最右列的前三个数；前三列给出 CAD 轴的方向。异常时先查球号、单位和安装方向。结果与输入装配文件分开保存。
 
    ```bash
    python3 scripts/inspect_h2_model.py --offset data/processed/bracket_assembly.yaml \
