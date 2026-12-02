@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "target_frame": "torso_link",
+  "tcp_link": "right_hand_link",
+  "rp": [
+    {
+      "point_id": "A",
+      "trials": 20,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "B",
+      "trials": 20,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "C",
+      "trials": 20,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    }
+  ],
+  "calib": [
+    {
+      "point_id": "K01",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K02",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K03",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K04",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K05",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K06",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K07",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K08",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K09",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K10",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K11",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K12",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K13",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K14",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K15",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K16",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K17",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "K18",
+      "trials": 1,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    }
+  ],
+  "ap": [
+    {
+      "point_id": "D",
+      "trials": 20,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "E",
+      "trials": 20,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    },
+    {
+      "point_id": "F",
+      "trials": 20,
+      "q_target_rad": null,
+      "target_position_m": null,
+      "target_quaternion_xyzw": null
+    }
+  ]
+}

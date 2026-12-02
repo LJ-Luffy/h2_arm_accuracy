@@ -1,0 +1,19 @@
+# 结构示例。只有阶段 2 从实测或演练数据拟合出的文件可作为阶段 3 输入。
+schema_version: 1
+calibrated: false
+tcp_link: right_hand_link
+# 以下矩阵均为 4×4，前三行末列为平移 m；每个字段保存四行数组。
+T_tcp_rb: null           # 在 TCP 系表达刚体的姿态与原点（标定时记录的安装关系）
+T_world_torso: null      # p_world = T_world_torso @ p_torso，输入输出为齐次列向量
+T_torso_world: null      # 上式逆变换，阶段 3 使用
+model_source: null
+rigid_body: null
+n_poses: null
+orientation_weight_m_per_rad: 0.0
+settle_s: 2.5
+window_s: 1.0
+rmse_mm: null
+max_error_mm: null
+loocv_rmse_mm: null
+loocv_max_error_mm: null
+residuals: []            # 每姿态的拟合/留一误差，拟合预测减实测；可用时含夹角 deg

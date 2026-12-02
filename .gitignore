@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+*.mcap
+*.bag
+*.db3
+*.tak
+*.tmp
+data/raw/*
+data/processed/*
+data/results/*
+!data/**/.gitkeep
+assets/bracket_cad/*
+!assets/bracket_cad/.gitkeep

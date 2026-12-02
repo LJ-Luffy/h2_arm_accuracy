@@ -1,0 +1,30 @@
+# 复制到本次实验目录后填写。null 表示待测，脚本会拒绝缺失参数。
+# T_A_B 表示把 B 的坐标表达为 A，xyz_m 是 B 原点在 A 中的坐标；
+# quat_xyzw 是 B 各轴到 A 的旋转，顺序 x,y,z,w。所有平移和球心单位均为米。
+# tcp_link 可选 right_hand_link 或 right_wrist_yaw_link，须与理论目标使用同一 TCP。
+tcp_link: right_hand_link
+
+# 方法一：已经知道刚体相对 TCP 的完整位姿。在下方将 null 替换为
+# {xyz_m: [x,y,z], quat_xyzw: [qx,qy,qz,qw]}，并将下方另三个字段都置为 null。
+T_tcp_rb: null
+
+# 方法二：在装配 CAD 内测得 CAD 原点、坐标轴相对于 tcp_link 的位姿。
+# 分清安装面朝向和螺钉方向。以 mm 读出的坐标先除以 1000。
+T_tcp_cad:
+  xyz_m: null
+  quat_xyzw: null
+
+# 如果已建立与 CAD 同轴同原点的 Motive 刚体系，且已用实测球心验证，
+# 可写入 {xyz_m: [0,0,0], quat_xyzw: [0,0,0,1]}，并将 markers 置为 null。
+# 若有已知非零 T_cad_rb，也可直接填入。
+T_cad_rb: null
+
+# 通常保留 Motive 创建的原点与轴：在两系测量相同四颗球的中心，由脚本求 T_cad_rb。
+# cad_m 相对连接件 CAD 原点；rb_m 相对 Motive 刚体 pivot 并沿其局部轴表达。
+# 可用 rb_m = R_W_rb^T * (p_W_marker - p_W_rb)，用同帧的姿态和球心，先统一米制。
+# 给实体球和 CAD 的球编相同标签。配置顺序可变，标签配对必须正确。
+markers:
+  m1: {cad_m: null, rb_m: null}
+  m2: {cad_m: null, rb_m: null}
+  m3: {cad_m: null, rb_m: null}
+  m4: {cad_m: null, rb_m: null}
