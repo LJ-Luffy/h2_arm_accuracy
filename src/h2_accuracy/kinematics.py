@@ -9,7 +9,7 @@ from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL = ROOT / 'config/h2_right_arm_kinematics.yaml'
-DESCRIPTION = Path('/home/nb2624/h2_nav/src/h2_description')
+DEFAULT_URDF = ROOT / 'assets/h2_official/H2.urdf'
 BASE = 'torso_link'
 HAND = 'right_hand_link'
 WRIST = 'right_wrist_yaw_link'
@@ -27,9 +27,20 @@ def _xyz(element, key, default='0 0 0'):
     return _vector(value.split()).tolist()
 
 
-def urdf_chain(path, base=BASE, tip=HAND):
+def urdf_chain(path, base=BASE, tip=None):
     root = ET.parse(path).getroot()
     by_child = {j.find('child').get('link'): j for j in root.findall('joint')}
+    if tip is None:
+        mounts = [link for link, joint in by_child.items()
+                  if joint.get('type') == 'fixed' and joint.find('parent').get('link') == WRIST]
+        if HAND in mounts:
+            tip = HAND
+        elif len(mounts) == 1:
+            tip = mounts[0]  # H2 Plus mounts its palm as right_hand_C_MC.
+        elif not mounts:
+            tip = WRIST
+        else:
+            raise ValueError(f'Ambiguous fixed hand links on {WRIST}: {mounts}')
     chain = []
     child = tip
     seen = set()
@@ -61,7 +72,7 @@ class ArmModel:
     """Right arm only, measured q in radians, parent-frame xyz in metres."""
 
     def __init__(self, path=None):
-        self.path = Path(path or DEFAULT_MODEL)
+        self.path = Path(path or DEFAULT_URDF)
         if self.path.suffix.lower() == '.urdf':
             self.joints = urdf_chain(self.path)
         else:
@@ -81,11 +92,17 @@ class ArmModel:
                 self.joint_names.append(j['name'])
             parent = j['child']
             self._chain.append((parent, origin, axis))
-        if len(self.joint_names) != 7 or parent != HAND:
-            raise ValueError('Expected seven revolute joints ending at right_hand_link')
+        if len(self.joint_names) != 7:
+            raise ValueError('Expected seven revolute joints in the H2 right arm')
+        last = self.joints[-1]
+        if parent != WRIST and (last['type'] != 'fixed' or last['parent'] != WRIST):
+            raise ValueError(f'Expected {WRIST} or its fixed hand mount as the tip')
+        self.tip_link = parent
 
-    def fk(self, q, tcp_link=HAND):
+    def fk(self, q, tcp_link=None):
         """Return T_torso_tcp for the selected URDF link origin."""
+        if tcp_link is None:
+            tcp_link = self.tip_link
         angles = iter(_vector(q, 7))
         pose = np.eye(4)
         for link, origin, axis in self._chain:
@@ -96,7 +113,7 @@ class ArmModel:
                 return pose
         raise ValueError(f'Unknown TCP link {tcp_link}')
 
-    def predict_rb(self, q, T_tcp_rb, tcp_link=HAND):
+    def predict_rb(self, q, T_tcp_rb, tcp_link=None):
         return self.fk(q, tcp_link) @ T_tcp_rb
 
 
@@ -137,10 +154,12 @@ def fit_four_markers(markers):
     return T_cad_rb, report
 
 
-def resolve_offset(spec):
+def resolve_offset(spec, model=None):
     link = spec.get('tcp_link')
-    if link not in (HAND, WRIST):
-        raise ValueError('tcp_link must name the wrist yaw or hand link')
+    if not isinstance(link, str) or not link.strip():
+        raise ValueError('tcp_link must name a link in the selected URDF')
+    if model is not None and link not in (WRIST, model.tip_link):
+        raise ValueError(f'tcp_link must be {WRIST} or {model.tip_link} in {model.path}')
     # Exactly one source avoids silently using a stale direct result over a CAD edit.
     if spec.get('T_tcp_rb') is not None:
         if any(spec.get(key) is not None for key in ('T_tcp_cad', 'T_cad_rb', 'markers')):
@@ -156,8 +175,8 @@ def resolve_offset(spec):
     return link, mount @ T_cad_rb, report
 
 
-def read_offset(path):
-    link, mat, _ = resolve_offset(yaml.safe_load(Path(path).read_text()))
+def read_offset(path, model=None):
+    link, mat, _ = resolve_offset(yaml.safe_load(Path(path).read_text()), model)
     return link, mat
 
 

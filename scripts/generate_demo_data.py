@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from h2_accuracy.kinematics import ArmModel
+from h2_accuracy.kinematics import ArmModel, DEFAULT_URDF
 
 
 def pose(xyz_m, rpy_deg):
@@ -109,9 +109,9 @@ def generate(out, model_path, seed):
                   calib=nominal_points(model, 1, [f"K{i:02d}" for i in range(1, 19)], rng),
                   ap=nominal_points(model, 20, "DEF", rng))
     json_file(out / "waypoints.json", {"schema_version": 1, "target_frame": "torso_link",
-                                      "tcp_link": "right_hand_link", **points})
+                                      "tcp_link": model.tip_link, **points})
     with (out / "offset.yaml").open("w", encoding="utf-8") as stream:
-        yaml.safe_dump({"tcp_link": "right_hand_link", "T_tcp_rb": {
+        yaml.safe_dump({"tcp_link": model.tip_link, "T_tcp_rb": {
             "xyz_m": offset[:3, 3].tolist(), "quat_xyzw": quaternion(offset).tolist()}}, stream)
     truth = {"synthetic": True, "T_world_torso": world_torso.tolist(), "T_tcp_rb": offset.tolist()}
     for stage, rows in points.items():
@@ -122,7 +122,7 @@ def generate(out, model_path, seed):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="合成数据目录（同名的演练文件将更新）")
-    parser.add_argument("--model", type=Path, default=ROOT / "config/h2_right_arm_kinematics.yaml")
+    parser.add_argument("--model", type=Path, default=DEFAULT_URDF)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     generate(args.out, args.model, args.seed)

@@ -1,6 +1,6 @@
 # H2 胸部、右手坐标系与连接件装配
 
-**模型选择会改变手的位置。** 本机 `H2.urdf` 和 `h2_jt128.urdf` 从骨盆经腰、胸到右手的关节参数相同。`h2_jt128_vendor.urdf` 的腕 pitch 和腕 yaw 关节原点不同。只转腕 pitch 到 0.5 rad、其余关节置零，两个模型预测的手原点相距 **20.30 mm**。阶段 2 和阶段 3 应记录并使用同一经实机核验的模型。默认采用 `H2.urdf`。此处数据来自本机文件和 FK 计算，实际连接件的装配偏移待测。
+本项目的标准 H2 链取自 `assets/h2_official/H2.urdf`。它对应宇树官方提交 `2ded279cfb3207d410b1ade88303e1a8971b0ac3`（2026-11-04），文件 SHA256 为 `ecd8423b947d7b01e3d362876e3e0c66ee9d78e03bc709c504900eee422d2571`。下表中的 FK 和标准手掌安装面参考均使用这个版本。**旧腕轴模型在腕 pitch 为 0.5 rad 时会让手原点偏离 20.30 mm。** [官方 H2.urdf 固定版本](https://github.com/unitreerobotics/unitree_ros/blob/2ded279cfb3207d410b1ade88303e1a8971b0ac3/robots/h2_description/H2.urdf)
 
 ## 胸部到手的坐标约定
 
@@ -25,30 +25,35 @@
 
 零位腕 yaw 原点在胸部系为 (252.43930, −182.76763, 91.51515) mm，手原点为 (310.68055, −182.76763, 91.34294) mm，两者此时均与胸部三轴平行。任意关节姿态下，手系相对腕 yaw 始终平移 (58.24125, 0, −0.17221) mm、相对旋转为单位阵。
 
-本机索引已对照 `/home/nb2624/h2_nav/config/robot_models.yaml` 和 SDK 的 `third_party/unitree_sdk2_python/example/h2/high_level/h2_arm_sdk_dds_example.py`。后者订阅 `rt/lowstate`、向 `rt/arm_sdk` 发布指令。分析取反馈 `motor_state[22:29]` 中各项的 `q`。本机 `src/h2_nav/robot/unitree_joint_state_bridge.py` 也使用配置索引，它有反馈超时和静态模型模式，采集时须核实反馈来源。
+SDK 订阅 `rt/lowstate`，向 `rt/arm_sdk` 发布指令。采集端依次记录 `motor_state[22]` 至 `motor_state[28]` 各项的实测 `q`。SDK 电机索引可与宇树 H2 示例中 `H2JointIndex` 的命名逐项核对。[官方 SDK 示例](https://github.com/unitreerobotics/unitree_sdk2_python/blob/e6cd8afe63fd577c047aaa67111ebf400c433f61/example/h2/high_level/h2_arm_sdk_dds_example.py)
 
-## 三份 URDF 的差异
+## 官方型号与腕轴修复
 
-对 `pelvis → right_hand_link` 逐节比对 parent、child、type、xyz、rpy、axis 和 limits。本机两个腕关节的差异如下，数值均在各自父连杆系，单位 mm。
+下表比较标准 H2 和已核查的旧腕轴版本，坐标均相对各自父系，单位 mm。此前核查过的 `h2_jt128.urdf` 在骨盆—腰—胸—右手这一条链与官方 H2 一致，`h2_jt128_vendor.urdf` 采用表中旧值。[官方腕轴修复提交](https://github.com/unitreerobotics/unitree_ros/commit/2ded279cfb3207d410b1ade88303e1a8971b0ac3)
 
-| 原点 | H2 / h2_jt128 | h2_jt128_vendor |
+| 原点 | 官方 H2 修复版 | 旧版及部分 vendor URDF |
 |---|---|---|
 | right_wrist_pitch_joint | 79.007, −31.144, 1.45104 | 37.994, −31.144, 0.45104 |
 | right_wrist_yaw_joint | 28.270, 31.045, −1.62470 | 69.283, 31.045, −0.62470 |
 | right_wrist_pitch_link 的 visual 原点 | −41.013, 0, −1 | 0, 0, 0 |
 
-两处关节平移差在腕 pitch 为零时互相抵消，检验模型时要取不同腕 pitch 姿态。上述演算例中默认模型手原点为 (299.229, −182.768, 50.087) mm，vendor 为 (294.687, −182.768, 30.302) mm。vendor 的 wrist_pitch 惯性原点也随之变化，并且没有 `imu_in_torso` 固定分支。FK 只使用关节坐标系。
+腕 pitch 为零时，两处关节平移差互相抵消。单独将腕 pitch 转到 0.5 rad，其余关节置零，修复版预测的手原点为 (299.229, −182.768, 50.087) mm，旧版为 (294.687, −182.768, 30.302) mm。
 
-在本项目根目录执行以下命令复核。分析 API 的 `ArmModel(path)` 接受原始 URDF 或提取后的 YAML。给两份模型相同的关节反馈、独立的检查姿态和同一装配变换，比较留出点误差再确定实机型号。
+同一官方提交中的 H2-A 从 `torso_link` 到 `right_hand_link` 全链参数与 H2 一致。H2 Plus 的七个右臂转动关节与 H2 一致，`right_hand_joint` 仍平移 (58.24125, 0, −0.17221) mm，但子连杆为 `right_hand_C_MC`，固定旋转 rpy 为 (1.57, 0, 1.57) rad。换成灵巧手时要重新对照 CAD 的安装面和坐标轴，并更新点表及偏移文件的 `tcp_link`。仅比较手原点的位置看不出这项轴向差异。[官方 H2-A](https://github.com/unitreerobotics/unitree_ros/blob/2ded279cfb3207d410b1ade88303e1a8971b0ac3/robots/h2_description/H2-A.urdf) · [官方 H2 Plus](https://github.com/unitreerobotics/unitree_ros/blob/2ded279cfb3207d410b1ade88303e1a8971b0ac3/robots/h2_plus/H2_Plus.urdf)
+
+在项目根目录可直接复核默认文件，并写一份用于本次实验的 FK 配置。
 
 ```bash
-python3 scripts/inspect_h2_model.py --compare
-python3 scripts/inspect_h2_model.py \
-  --urdf /home/nb2624/h2_nav/src/h2_description/urdf/h2_jt128_vendor.urdf \
-  --write-config data/processed/vendor_kinematics.yaml
+sha256sum assets/h2_official/H2.urdf
+python3 scripts/inspect_h2_model.py --urdf assets/h2_official/H2.urdf \
+  --write-config data/processed/arm_model.yaml
 ```
 
+核查其它型号时，将上例 `--urdf` 的值换成已下载的官方 URDF 路径。要与多个版本逐个比较，可在检查命令末尾加 `--compare`，依次列出一个或多个待比较 URDF 路径。检查输出包括关节字段和腕 pitch 取 0.5 rad 时的手原点距离差。阶段 2 可直接用该型号 URDF，或传入 `--model data/processed/arm_model.yaml`。动作端为 AP 生成目标时采用同一模型与 TCP。
+
 ## 右臂 STL 局部范围
+
+下表保留了与内置 H2 同一官方提交的九个 STL 的测量结果。拿到该版本配套网格后，给检查命令加 `--mesh-dir` 和实际的 `meshes/` 目录路径即可重测。仅使用仓库内文件时，检查脚本跳过 STL 读取，仍可提取关节和计算 FK。
 
 按 STL 原生顶点逐轴求最小、最大和差值。以下向量均为 X、Y、Z，**单位 mm，数值属于各自 STL 局部系**。配置中另存了米制全精度结果、三角形数和按各面面积加权的表面质心。惯性质量中心由 URDF 的 inertial 指定。STL 本身只存三角面，单位从装配与 URDF mesh scale 确认。
 

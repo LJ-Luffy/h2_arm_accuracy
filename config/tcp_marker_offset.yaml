@@ -1,7 +1,8 @@
 # 复制到本次实验目录后填写。null 表示待测，脚本会拒绝缺失参数。
 # T_A_B 表示把 B 的坐标表达为 A，xyz_m 是 B 原点在 A 中的坐标；
 # quat_xyzw 是 B 各轴到 A 的旋转，顺序 x,y,z,w。所有平移和球心单位均为米。
-# tcp_link 可选 right_hand_link 或 right_wrist_yaw_link，须与理论目标使用同一 TCP。
+# tcp_link 取选定型号的手掌系（H2 为 right_hand_link，Plus 为 right_hand_C_MC）
+# 或腕系 right_wrist_yaw_link，须与理论目标使用同一 TCP。
 tcp_link: right_hand_link
 
 # 方法一：已经知道刚体相对 TCP 的完整位姿。在下方将 null 替换为

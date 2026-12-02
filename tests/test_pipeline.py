@@ -1,5 +1,6 @@
 """运行 python3 -m unittest discover -s tests -v（从仓库根目录）。"""
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -20,14 +22,18 @@ from h2_accuracy.kinematics import ArmModel, pose_fields, resolve_offset
 from h2_accuracy.stl_utils import stl_stats
 from h2_accuracy.calibration import fit_transform
 
-REF = Path("/home/nb2624/h2_nav/src/h2_description")
+OFFICIAL_URDF = ROOT / "assets/h2_official/H2.urdf"
 MODEL = ROOT / "config/h2_right_arm_kinematics.yaml"
 
 
-def run_script(name, *args):
+def run_script(name, *args, expect_error=False):
     proc = subprocess.run([sys.executable, str(ROOT / "scripts" / (name + ".py")), *map(str, args)],
                           cwd=ROOT, capture_output=True, text=True,
                           env={**os.environ, "MPLBACKEND": "Agg"}, timeout=90)
+    if expect_error:
+        if not proc.returncode:
+            raise AssertionError(f"{name} 应当报错，但已成功退出")
+        return proc.stderr
     if proc.returncode:
         raise AssertionError(f"{name} 失败\n{proc.stdout}\n{proc.stderr}")
     return proc.stdout
@@ -41,33 +47,122 @@ def rows(path):
 class ModelTests(unittest.TestCase):
     def test_real_models(self):
         q = [-.63, -.41, .36, 1.2, -.27, .37, -.53]
-        official = ArmModel(REF / "urdf/H2.urdf")
-        runtime = ArmModel(REF / "urdf/h2_jt128.urdf")
-        vendor = ArmModel(REF / "urdf/h2_jt128_vendor.urdf")
+        official = ArmModel(OFFICIAL_URDF)
         frozen = ArmModel(MODEL)
+        snapshot = yaml.safe_load(MODEL.read_text())
+        self.assertEqual(ROOT / snapshot["source_urdf"], OFFICIAL_URDF)
+        self.assertFalse(Path(snapshot["source_urdf"]).is_absolute())
+        self.assertEqual(hashlib.sha256(OFFICIAL_URDF.read_bytes()).hexdigest(), snapshot["source_sha256"])
+        self.assertEqual(len(official.joints), len(frozen.joints))
+        for joint, recorded in zip(official.joints, frozen.joints):
+            self.assertEqual(joint, {key: recorded[key] for key in joint})
         np.testing.assert_allclose(official.fk(np.zeros(7))[:3, 3],
                                    [.31068055, -.18276763, .09134294], atol=1e-8)
-        np.testing.assert_allclose(vendor.fk(np.zeros(7)), official.fk(np.zeros(7)), atol=1e-10)
         ref = official.fk(q)
         np.testing.assert_allclose(ref[:3, 3], [.39446595, -.34561470, .02573218], atol=1e-8)
         expected_rot = Rotation.from_quat([-.53003193, .31252858, -.23078721, .75374353])
         np.testing.assert_allclose(ref[:3, :3], expected_rot.as_matrix(), atol=3e-8)
-        np.testing.assert_allclose(runtime.fk(q), ref, atol=1e-12)
         np.testing.assert_allclose(frozen.fk(q), ref, atol=1e-12)
-        np.testing.assert_allclose(vendor.fk(q)[:3, 3], [.38581463, -.35659362, .02003894], atol=1e-8)
         wrist = official.fk(q, "right_wrist_yaw_link")
         fixed = np.linalg.inv(wrist) @ ref
         np.testing.assert_allclose(fixed[:3, 3], [.05824125, 0, -.00017221], atol=1e-10)
 
-    def test_real_binary_stl(self):
-        for name, count, dims in [("right_hand_link", 15086, [.16405013, .08588212, .11423474]),
-                                  ("right_wrist_yaw_link", 2944, [.08917072, .05922832, .07693045])]:
-            with self.subTest(name=name):
-                stats = stl_stats(REF / "meshes" / (name + ".stl"))
-                self.assertEqual(stats["triangles"], count)
-                np.testing.assert_allclose(stats["size"], dims, atol=2e-8)
-                self.assertTrue(np.all(np.asarray(stats["surface_centroid"]) >= stats["min"]))
-                self.assertTrue(np.all(np.asarray(stats["surface_centroid"]) <= stats["max"]))
+    def test_inspect_compare_multiple_urdfs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old_path = Path(tmp) / "old-wrist.urdf"
+            identical_path = Path(tmp) / "same-as-official.urdf"
+            identical_path.write_bytes(OFFICIAL_URDF.read_bytes())
+            tree = ET.parse(OFFICIAL_URDF)
+            old_origins = {"right_wrist_pitch_joint": "0.037994 -0.031144 0.00045104",
+                           "right_wrist_yaw_joint": "0.069283 0.031045 -0.0006247"}
+            for joint, xyz in old_origins.items():
+                tree.find(f"./joint[@name='{joint}']/origin").set("xyz", xyz)
+            tree.write(old_path)
+
+            old, official = ArmModel(old_path), ArmModel(OFFICIAL_URDF)
+            q = np.zeros(7)
+            np.testing.assert_allclose(old.fk(q), official.fk(q), atol=1e-12)
+            q[5] = .5
+            delta_mm = np.linalg.norm(old.fk(q)[:3, 3] - official.fk(q)[:3, 3]) * 1000
+            self.assertAlmostEqual(delta_mm, 20.30, places=2)
+            report = run_script("inspect_h2_model", "--compare", identical_path, old_path)
+            self.assertIn(identical_path.name, report)
+            self.assertIn(old_path.name, report)
+            self.assertIn("right_wrist_pitch_joint.xyz", report)
+            self.assertIn("right_wrist_yaw_joint.xyz", report)
+            self.assertRegex(report, r"20\.(?:29|30)\d*\s*mm")
+            self.assertIn("|delta|=0.00 mm", report)
+
+    def test_variant_hand_frame_round_trip(self):
+        # Reproduce the Plus fixed hand frame without a second copy of the full asset.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "dexterous-hand.urdf"
+            tree = ET.parse(OFFICIAL_URDF)
+            hand = tree.find("./joint[@name='right_hand_joint']")
+            hand.find("child").set("link", "right_hand_C_MC")
+            hand.find("origin").set("rpy", "1.57 0 1.57")
+            tree.find("./link[@name='right_hand_link']").set("name", "right_hand_C_MC")
+            tree.write(path)
+            exported = Path(tmp) / "dexterous-hand.yaml"
+            run_script("inspect_h2_model", "--urdf", path, "--write-config", exported)
+            self.assertEqual(yaml.safe_load(exported.read_text())["tcp_link"], "right_hand_C_MC")
+            q = [-.63, -.41, .36, 1.2, -.27, .37, -.53]
+            expected = ArmModel(OFFICIAL_URDF).fk(q)
+            expected[:3, :3] = expected[:3, :3] @ Rotation.from_euler("xyz", [1.57, 0, 1.57]).as_matrix()
+            for source in (path, exported):
+                model = ArmModel(source)
+                np.testing.assert_allclose(model.fk(q), expected, atol=1e-12)
+                np.testing.assert_allclose(model.fk(q, "right_hand_C_MC"), expected, atol=1e-12)
+
+    def test_inspect_without_meshes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "robot" / "model.urdf"
+            path.parent.mkdir()
+            path.write_bytes(OFFICIAL_URDF.read_bytes())
+            exported = Path(tmp) / "parsed.yaml"
+            output = run_script("inspect_h2_model", "--urdf", path, "--write-config", exported)
+            self.assertIn("--mesh-dir", output)
+            np.testing.assert_allclose(ArmModel(exported).fk(np.zeros(7)),
+                                       ArmModel(path).fk(np.zeros(7)))
+            missing = Path(tmp) / "absent-mesh-dir"
+            error = run_script("inspect_h2_model", "--urdf", path, "--mesh-dir", missing,
+                               expect_error=True)
+            self.assertIn(str(missing), error)
+            self.assertNotIn("Traceback", error)
+
+    def test_inspect_discovers_adjacent_mesh_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "robot.urdf"
+            tree = ET.parse(OFFICIAL_URDF)
+            for mesh in tree.findall("./link/visual/geometry/mesh"):
+                mesh.set("filename", "meshes/sample.stl")
+            tree.write(path)
+            meshes = root / "meshes"
+            meshes.mkdir()
+            (meshes / "sample.stl").write_text("solid test\nfacet normal 0 0 1\nouter loop\n"
+                                               "vertex 1 4 2\nvertex 3 4 2\nvertex 1 8 2\n"
+                                               "endloop\nendfacet\nendsolid test\n")
+            exported = root / "from-mesh.yaml"
+            run_script("inspect_h2_model", "--urdf", path, "--write-config", exported)
+            geom = yaml.safe_load(exported.read_text())["visual_meshes"]["right_hand_link"]
+            self.assertEqual(geom["triangles"], 1)
+            np.testing.assert_allclose(geom["size"], [2., 4., 0.])
+
+    def test_binary_stl_geometry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "two-facets.stl"
+            facets = [(0, 0, 0, 2, 0, 0, 0, 1, 0), (-1, 1, 3, 1, 1, 3, -1, 4, 3)]
+            with path.open("wb") as stream:
+                stream.write(struct.pack("<80sI", b"solid (binary header)", len(facets)))
+                for triangle in facets:
+                    stream.write(struct.pack("<12fH", 0, 0, 1, *triangle, 0))
+            stats = stl_stats(path)
+            self.assertEqual(stats["triangles"], 2)
+            np.testing.assert_allclose(stats["min"], [-1, 0, 0])
+            np.testing.assert_allclose(stats["max"], [2, 4, 3])
+            np.testing.assert_allclose(stats["size"], [3, 4, 3])
+            np.testing.assert_allclose(stats["surface_centroid"], [-1/12, 19/12, 9/4])
 
     def test_ascii_stl_centroid(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,6 +195,28 @@ class ModelTests(unittest.TestCase):
             data = read_mocap(take, "hand")
             np.testing.assert_allclose(data.position[1], [.7, -1.5, .022])
             np.testing.assert_allclose(markley_mean(data.quaternion), [0, 0, 0, 1])
+
+    def test_untracked_frame_masks_position_and_optional_quaternion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "track.csv"
+            for with_quaternion in (True, False):
+                with self.subTest(with_quaternion=with_quaternion):
+                    fields = ["qx", "qy", "qz", "qw"] if with_quaternion else []
+                    orientation = [0, 0, 0, 1] if with_quaternion else []
+                    with path.open("w", newline="") as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow(["time_s", "x_m", "y_m", "z_m", *fields, "tracked"])
+                        writer.writerow([0., 1, 2, 3, *orientation, "true"])
+                        writer.writerow([.01, 4, 5, 6, *orientation, "false"])
+                    data = read_mocap(path)
+                    np.testing.assert_allclose(data.time, [0., .01])
+                    np.testing.assert_allclose(data.position[0], [1, 2, 3])
+                    self.assertTrue(np.isnan(data.position[1]).all())
+                    if with_quaternion:
+                        np.testing.assert_allclose(data.quaternion[0], orientation)
+                        self.assertTrue(np.isnan(data.quaternion[1]).all())
+                    else:
+                        self.assertIsNone(data.quaternion)
 
     def test_offset_from_four_labelled_centers(self):
         rb = np.array([[.01, .02, -.04], [0., -.043, .005],

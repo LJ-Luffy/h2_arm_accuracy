@@ -1,5 +1,7 @@
-source_urdf: /home/nb2624/h2_nav/src/h2_description/urdf/H2.urdf
+source_urdf: assets/h2_official/H2.urdf
 source_sha256: ecd8423b947d7b01e3d362876e3e0c66ee9d78e03bc709c504900eee422d2571
+source_url: https://github.com/unitreerobotics/unitree_ros/blob/2ded279cfb3207d410b1ade88303e1a8971b0ac3/robots/h2_description/H2.urdf
+source_commit: 2ded279cfb3207d410b1ade88303e1a8971b0ac3
 base_link: torso_link
 tcp_link: right_hand_link
 wrist_link: right_wrist_yaw_link
@@ -165,3 +167,4 @@ visual_meshes:
     max: [0.1514800786972046, 0.06067651882767677, 0.0748702809214592]
     size: [0.16405012924224138, 0.08588211610913277, 0.11423473805189133]
     surface_centroid: [0.07363534612627547, 0.007232234728540406, 0.00664021542291511]
+visual_meshes_source: https://github.com/unitreerobotics/unitree_ros/tree/2ded279cfb3207d410b1ade88303e1a8971b0ac3/robots/h2_description/meshes

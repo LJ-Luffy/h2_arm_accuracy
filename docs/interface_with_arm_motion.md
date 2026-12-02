@@ -4,6 +4,8 @@
 
 ## 1. 事先约定目标
 
+动作端和分析端用同一份官方运动学模型。标准 H2 使用随工程提供的 `assets/h2_official/H2.urdf`（宇树 `unitree_ros` 提交 `2ded279`），也可使用由它导出的 `config/h2_right_arm_kinematics.yaml`。[模型来源与校验值](../assets/h2_official/README.md)
+
 复制 `config/waypoints_template.json`。三个列表的 `point_id` 要与事件日志逐字一致。
 
 | 列表 | 点位 | 每点 trials | 需要填写 |
@@ -12,11 +14,11 @@
 | calib | K01…K18 | 1 | 可以删去末尾 1–3 行，保留 15–18 个不同姿态；位置覆盖左右、前后、高低，并改变腕姿，保证预测球心具有足够空间跨度 |
 | ap | D、E、F | 20 | 预先确定三个独立于标定的目标；逐点填 `target_position_m`，需要姿态准确度时也填 `target_quaternion_xyzw` |
 
-`target_frame` 为 `torso_link`。`tcp_link` 与偏移文件须相同，默认 `right_hand_link`。位置是该 TCP 原点在胸部系中的 [x,y,z]，单位 m，姿态是把 TCP 局部向量变换到胸部系的单位四元数 [x,y,z,w]。动作端若以关节角定义目标，则 `q_target_rad` 填 7 个目标角，用选定模型的 FK 生成 AP 的理论目标；在采样前保存好，保持与动作指令一致。模板中的 null 表示待填，不能作为机器人动作命令。
+`target_frame` 为 `torso_link`。`tcp_link` 与偏移文件须相同，标准 H2 默认 `right_hand_link`。若使用官方 H2 Plus，手掌系为 `right_hand_C_MC`，同时核对目标姿态和已测安装偏移。位置是该 TCP 原点在胸部系中的 [x,y,z]，单位 m，姿态是把 TCP 局部向量变换到胸部系的单位四元数 [x,y,z,w]。动作端若以关节角定义目标，则 `q_target_rad` 填 7 个目标角，用选定模型的 FK 生成 AP 的理论目标；在采样前保存好，保持与动作指令一致。模板中的 null 表示待填，不能作为机器人动作命令。
 
 ## 2. 写出实测角和到位时刻
 
-关节反馈来自 `rt/lowstate` 的 `motor_state[i].q`，单位 rad。右臂的 q1…q7 依次为肩 pitch/roll/yaw、肘、腕 roll/pitch/yaw，对应索引 22、23、24、25、26、27、28。`rt/arm_sdk` 承载动作命令。阶段 2 的关节输入取实测反馈，命令值填在点位表里。本机接口可在 [SDK 的 H2 示例](/home/nb2624/h2_nav/third_party/unitree_sdk2_python/example/h2/high_level/h2_arm_sdk_dds_example.py) 核对。
+关节反馈来自 `rt/lowstate` 的 `motor_state[i].q`，单位 rad。右臂的 q1…q7 依次为肩 pitch/roll/yaw、肘、腕 roll/pitch/yaw，对应索引 22、23、24、25、26、27、28。`rt/arm_sdk` 承载动作命令。阶段 2 的关节输入取实测反馈，命令值填在点位表里。[宇树 SDK 的 H2 实例与索引定义](https://github.com/unitreerobotics/unitree_sdk2_python/blob/e6cd8afe63fd577c047aaa67111ebf400c433f61/example/h2/high_level/h2_arm_sdk_dds_example.py)
 
 `joints.csv` 连续采集，示例中的数值仅说明格式。
 

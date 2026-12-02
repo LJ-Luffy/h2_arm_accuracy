@@ -143,6 +143,8 @@ def read_mocap(path, rigid_body=None):
         except (IndexError, KeyError) as exc:
             raise ValueError("tracked 列应使用 0/1 或 false/true") from exc
         positions[~tracked] = np.nan
+        if quaternions is not None:
+            quaternions[~tracked] = np.nan
     if len(times) < 2:
         raise ValueError("动捕帧数不足")
     return Mocap(times, positions, quaternions, period or float(np.median(np.diff(times))))
