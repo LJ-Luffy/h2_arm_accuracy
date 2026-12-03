@@ -62,7 +62,8 @@ class ArmSimulation:
         for name in ('timestep_s', 'stribeck_velocity_rad_s', 'hand_mass_scale','hand_inertia_scale'):
             if not np.isfinite(c[name]) or c[name] <= 0:
                 raise ValueError(f'{name} must be positive')
-        for name in ('command_delay_s','encoder_position_std_rad','encoder_velocity_std_rad_s'):
+        c.setdefault('encoder_quantization_rad', 0.0)
+        for name in ('command_delay_s','encoder_position_std_rad','encoder_velocity_std_rad_s','encoder_quantization_rad'):
             if not np.isfinite(c[name]) or c[name] < 0:
                 raise ValueError(f'{name} must be nonnegative')
         m.opt.timestep = c['timestep_s']
@@ -88,6 +89,10 @@ class ArmSimulation:
                 m.body_mass[i] *= c['hand_mass_scale']
                 m.body_inertia[i] *= c['hand_inertia_scale']
         mujoco.mj_setConst(m,d)
+        self.external_amplitude = vector(c.get('external_disturbance_nm', [0]*7), 'external_disturbance_nm', True)
+        self.external_frequency = float(c.get('external_disturbance_hz', .07))
+        if not np.isfinite(self.external_frequency) or self.external_frequency < 0:
+            raise ValueError('external_disturbance_hz must be nonnegative')
         self.rng = np.random.default_rng(c['seed'])
         self.queue = deque(); self.command = ArmSDKCommand.zero(); self.tick = 0
         mujoco.mj_forward(m,d)
@@ -102,8 +107,11 @@ class ArmSimulation:
 
     def observe(self):
         c,d = self.config,self.data
-        return (d.qpos[self.qids] + self.rng.normal(0,c['encoder_position_std_rad'],7),
-                d.qvel[self.dofs] + self.rng.normal(0,c['encoder_velocity_std_rad_s'],7))
+        q = d.qpos[self.qids] + self.rng.normal(0,c['encoder_position_std_rad'],7)
+        step = c['encoder_quantization_rad']
+        if step:
+            q = np.round(q/step)*step
+        return q, d.qvel[self.dofs] + self.rng.normal(0,c['encoder_velocity_std_rad_s'],7)
 
     def step(self, command=None):
         if command is not None:
@@ -111,10 +119,12 @@ class ArmSimulation:
         while self.queue and self.queue[0][0] <= self.tick:
             _,self.command = self.queue.popleft()
         q,dq = self.observe()
-        tau = motor_torque(self.command,q,dq)
+        c = self.command
+        tau = np.clip(c.kp*(c.q-q) + c.kd*(c.dq-dq) + c.tau, -TAU_MAX, TAU_MAX)
         self.data.ctrl[self.actuators] = tau
         v = self.data.qvel[self.dofs] / self.config['stribeck_velocity_rad_s']
         self.model.dof_frictionloss[self.dofs] = self.dynamic+(self.static-self.dynamic)*np.exp(-v*v)
+        self.data.qfrc_applied[self.dofs] = self.external_amplitude*np.sin(2*np.pi*self.external_frequency*self.data.time + np.arange(7))
         mujoco.mj_step(self.model,self.data)
         self.tick += 1
         if not np.isfinite(self.data.qpos).all() or any(w.number for w in self.data.warning):

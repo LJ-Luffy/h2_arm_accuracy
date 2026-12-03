@@ -1,0 +1,32 @@
+# 阶段 B 仿真候选；数值由 tune_and_benchmark_sim.py 验证，非厂家实机整定值。
+# 顺序：肩 pitch/roll/yaw、肘、腕 roll/pitch/yaw；单位 rad、s、N·m。
+tcp_link: right_wrist_yaw_link
+control_hz: 100
+mode: adaptive_precision
+# 分轴刚度与阻尼，参考 URDF M(q) + 反射惯量，阻尼比约 0.9–1.5。
+kp: [299.0, 276.0, 172.5, 206.99999999999997, 103.49999999999999, 80.5, 51.74999999999999]  # 仿真细调 1.15× 初始分轴刚度；实机从 50% 起步
+kd: [33.77998667850537, 29.275988454704652, 15.763993783302507, 18.015992895202864, 6.755997335701074, 3.6031985790405727, 2.7023989342804295]  # 按 sqrt(1.15) 缩放并加 5% 阻尼
+ki: [1794.0, 1656.0, 1035.0, 1241.9999999999998, 620.9999999999999, 483.0, 310.49999999999994]  # 网格寻优的稳态补偿增益 N·m/(rad·s)
+integral_limit: [8, 7, 5, 5, 3, 1.5, 1.0]  # 扰动补偿绝对上限 N·m
+integral_deadband_rad: 0.000012  # 冻结区，避免积分追逐编码器噪声
+integral_leak_per_s: 0.002
+integral_motion_leak_per_s: 1.0
+adapt_velocity_rad_s: 0.08  # 连续门控，运动段逐渐减弱积分
+feedforward_slew_nm_s: [80, 60, 40, 40, 20, 10, 10]
+# 软件预算为物理峰值的 65%；实机内置扭矩保护仍必须有效。
+torque_fraction: 0.65
+kp_max: [320, 300, 200, 240, 130, 95, 65]
+kd_max: [40, 35, 22, 24, 10, 5, 4]
+velocity: [0.45, 0.4, 0.5, 0.5, 0.6, 0.3, 0.4] # rad/s
+acceleration: [0.7, 0.6, 0.8, 0.8, 1.0, 0.5, 0.7] # rad/s²
+approach_offset_rad: [0.012, -0.012, 0.01, 0.015, 0.01, 0.008, -0.008]
+approach_speed_scale: 0.12
+approach_min_s: 2.0  # 低速收口，提高静摩擦方向一致性
+soft_margin_deg: 15
+clearance_m: 0.015
+max_command_step_rad: 0.025
+max_tracking_error_rad: 0.15
+feedback_timeout_s: 0.10
+weight_ramp_s: 2.0
+# 首次实机默认 --gain-scale 0.5：kp、kd、ki 同乘 0.5，速度乘 0.5。
+# 先检验低幅动作/保持/退出，再基于实测无振荡响应逐步提高；不能直接认定仿真参数可用。
