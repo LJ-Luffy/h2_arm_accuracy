@@ -1,0 +1,154 @@
+source_urdf: models/h2/H2.urdf
+source_sha256: ecd8423b947d7b01e3d362876e3e0c66ee9d78e03bc709c504900eee422d2571
+source_url: https://github.com/unitreerobotics/unitree_ros/blob/2ded279cfb3207d410b1ade88303e1a8971b0ac3/robots/h2_description/H2.urdf
+source_commit: 2ded279cfb3207d410b1ade88303e1a8971b0ac3
+base_link: torso_link
+tcp_link: right_wrist_yaw_link
+wrist_link: right_wrist_yaw_link
+units: {xyz: m, rpy: rad, limits: rad / N m / rad s^-1, mesh_coordinates: 'm in STL local frame, before visual origin'}
+joints:
+- name: right_shoulder_pitch_joint
+  type: revolute
+  parent: torso_link
+  child: right_shoulder_pitch_link
+  xyz: [0.0030848, -0.11, 0.36008]
+  rpy: [-0.26914, 0.0, 0.0]
+  axis: [0.0, 1.0, 0.0]
+  limits: {lower: -2.618, upper: 1.833, effort: 130.0, velocity: 21.9}
+  sdk_index: 22
+- name: right_shoulder_roll_joint
+  type: revolute
+  parent: right_shoulder_pitch_link
+  child: right_shoulder_roll_link
+  xyz: [-0.0032074, -0.059938, -0.039865]
+  rpy: [0.26914, 0.0, 0.0]
+  axis: [1.0, 0.0, 0.0]
+  limits: {lower: -2.494, upper: 0.517, effort: 60.0, velocity: 18.7}
+  sdk_index: 23
+- name: right_shoulder_yaw_joint
+  type: revolute
+  parent: right_shoulder_roll_link
+  child: right_shoulder_yaw_link
+  xyz: [-0.0025601, -0.0036752, -0.10421]
+  rpy: [0.0, 0.0, 0.0]
+  axis: [0.0, 0.0, 1.0]
+  limits: {lower: -2.618, upper: 2.618, effort: 60.0, velocity: 18.7}
+  sdk_index: 24
+- name: right_elbow_joint
+  type: revolute
+  parent: right_shoulder_yaw_link
+  child: right_elbow_link
+  xyz: [0.016655, -0.02211, -0.12792]
+  rpy: [0.0, 0.0, 0.0]
+  axis: [0.0, 1.0, 0.0]
+  limits: {lower: -0.986, upper: 3.071, effort: 60.0, velocity: 18.7}
+  sdk_index: 25
+- name: right_wrist_roll_joint
+  type: revolute
+  parent: right_elbow_link
+  child: right_wrist_roll_link
+  xyz: [0.13119, 0.021497, -0.013769]
+  rpy: [0.0, 0.0, 0.0]
+  axis: [1.0, 0.0, 0.0]
+  limits: {lower: -2.618, upper: 2.618, effort: 60.0, velocity: 18.7}
+  sdk_index: 26
+- name: right_wrist_pitch_joint
+  type: revolute
+  parent: right_wrist_roll_link
+  child: right_wrist_pitch_link
+  xyz: [0.079007, -0.031144, 0.00145104]
+  rpy: [0.0, 0.0, 0.0]
+  axis: [0.0, 1.0, 0.0]
+  limits: {lower: -0.576, upper: 0.576, effort: 10.0, velocity: 37.7}
+  sdk_index: 27
+- name: right_wrist_yaw_joint
+  type: revolute
+  parent: right_wrist_pitch_link
+  child: right_wrist_yaw_link
+  xyz: [0.02827, 0.031045, -0.0016247]
+  rpy: [0.0, 0.0, 0.0]
+  axis: [0.0, 0.0, 1.0]
+  limits: {lower: -1.22, upper: 1.22, effort: 10.0, velocity: 37.7}
+  sdk_index: 28
+visual_meshes:
+  torso_link:
+    file: torso_link.stl
+    visual_xyz_m: [0.0, 0.0, 0.0]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 10536
+    min: [-0.09855986386537552, -0.12752339243888855, -0.012000001035630703]
+    max: [0.0973328948020935, 0.12752339243888855, 0.4550013542175293]
+    size: [0.19589275866746902, 0.2550467848777771, 0.46700135525316]
+    surface_centroid: [-0.01634787831715709, -0.00013339317745661292, 0.22659680192333406]
+  right_shoulder_pitch_link:
+    file: right_shoulder_pitch_link.stl
+    visual_xyz_m: [0.0, 0.0, 0.0]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 5432
+    min: [-0.053736671805381775, -0.10002700984477997, -0.07995419949293137]
+    max: [0.05049083009362221, 2.9697442727183443e-08, 0.05389706417918205]
+    size: [0.10422750189900398, 0.1000270395422227, 0.13385126367211342]
+    surface_centroid: [-0.0023752492837695763, -0.04302873564560317, -0.022469773520164105]
+  right_shoulder_roll_link:
+    file: right_shoulder_roll_link.stl
+    visual_xyz_m: [0.0, 0.0, 0.0]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 6138
+    min: [-0.04416732117533684, -0.04408739507198334, -0.10421226173639297]
+    max: [0.04198494181036949, 0.04300229996442795, 0.04490116238594055]
+    size: [0.08615226298570633, 0.08708969503641129, 0.14911342412233353]
+    surface_centroid: [-0.0019309818241477967, -0.0029903929945858214, -0.050825852845070234]
+  right_shoulder_yaw_link:
+    file: right_shoulder_yaw_link.stl
+    visual_xyz_m: [0.0, 0.0, 0.0]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 5692
+    min: [-0.040180936455726624, -0.041221268475055695, -0.1652805656194687]
+    max: [0.054004836827516556, 0.03923238813877106, -0.0021419180557131767]
+    size: [0.09418577328324318, 0.08045365661382675, 0.1631386475637555]
+    surface_centroid: [0.002093213014506268, -0.008027747980958217, -0.05588629220497496]
+  right_elbow_link:
+    file: right_elbow_link.stl
+    visual_xyz_m: [0.0, 0.0, 0.0]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 9552
+    min: [-0.03894522041082382, -0.017712902277708054, -0.050358470529317856]
+    max: [0.1293182224035263, 0.06273840367794037, 0.038902971893548965]
+    size: [0.16826344281435013, 0.08045130595564842, 0.08926144242286682]
+    surface_centroid: [0.05034068821898815, 0.02518079216183042, -0.0077365238217968965]
+  right_wrist_roll_link:
+    file: right_wrist_roll_link.stl
+    visual_xyz_m: [0.0, 0.0, 0.0]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 4130
+    min: [-0.00010472456779098138, -0.04052133113145828, -0.036927592009305954]
+    max: [0.0930178090929985, 0.040507931262254715, 0.036927394568920135]
+    size: [0.09312253366078949, 0.081029262393713, 0.07385498657822609]
+    surface_centroid: [0.03354075758124581, -0.0005772824172197709, 0.00013012409592639255]
+  right_wrist_pitch_link:
+    file: right_wrist_pitch_link.stl
+    visual_xyz_m: [-0.041013, 0.0, -0.001]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 700
+    min: [0.02602321095764637, -0.004043761640787125, -0.03198797255754471]
+    max: [0.09836878627538681, 0.06608330458402634, 0.03093818575143814]
+    size: [0.07234557531774044, 0.07012706622481346, 0.06292615830898285]
+    surface_centroid: [0.06103427569709347, 0.03103122925506258, -0.00029535628720124286]
+  right_wrist_yaw_link:
+    file: right_wrist_yaw_link.stl
+    visual_xyz_m: [0.0, 0.0, 0.0]
+    visual_rpy_rad: [0.0, 0.0, 0.0]
+    mesh_scale: [1.0, 1.0, 1.0]
+    triangles: 2944
+    min: [-0.034638047218322754, -0.029596397653222084, -0.03827637806534767]
+    max: [0.05453267693519592, 0.029631925746798515, 0.03865407034754753]
+    size: [0.08917072415351868, 0.0592283234000206, 0.0769304484128952]
+    surface_centroid: [0.017204555318139067, -1.4409055523728226e-05, 0.00024568927680093775]
+visual_meshes_source: models/h2/meshes

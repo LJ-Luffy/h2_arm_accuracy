@@ -15,6 +15,22 @@ TAU_MAX = np.array([130., 60., 60., 60., 60., 10., 10.])
 SDK_INDICES = tuple(range(22,29))
 JOINTS = tuple('right_'+n+'_joint' for n in
               ('shoulder_pitch','shoulder_roll','shoulder_yaw','elbow','wrist_roll','wrist_pitch','wrist_yaw'))
+PHYSICS = ROOT / 'config/sim_physics.yaml'
+SIM_SCENE = ROOT / 'models/assembled/h2_arm_sim.xml'
+VISUAL_SCENE = ROOT / 'models/assembled/h2_arm_visual.xml'
+
+
+def physics_config(config=None, profile='nominal'):
+    settings = yaml.safe_load(PHYSICS.read_text())
+    if config is not None:
+        overrides = yaml.safe_load(Path(config).read_text()) if isinstance(config, (str, Path)) else config
+        for section in ('nominal', 'perturbed'):
+            settings[section].update(overrides.get(section, {}))
+        settings.update({key: value for key, value in overrides.items() if key not in ('nominal', 'perturbed')})
+    nominal = settings.pop('nominal')
+    perturbed = settings.pop('perturbed')
+    settings = {**nominal, **(perturbed if profile == 'perturbed' else {}), **settings}
+    return settings
 
 
 def vector(value, name, nonnegative=False):
@@ -49,10 +65,10 @@ def motor_torque(command, q, dq):
 
 
 class ArmSimulation:
-    def __init__(self, model_path=ROOT/'sim/h2_right_arm_wuji2.xml', config=None):
-        c = yaml.safe_load((ROOT/'config/sim_physics.yaml').read_text())
-        if config is not None:
-            c.update(yaml.safe_load(Path(config).read_text()) if isinstance(config,(str,Path)) else config)
+    def __init__(self, model_path=SIM_SCENE, config=None, *, profile='nominal'):
+        if profile not in ('nominal', 'perturbed'):
+            raise ValueError(f'Unknown physics profile: {profile}')
+        c = physics_config(config, profile)
         self.config = c
         self.model = m = mujoco.MjModel.from_xml_path(str(model_path))
         self.data = d = mujoco.MjData(m)

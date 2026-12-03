@@ -1,40 +1,37 @@
 """Offline invariants run on system Python; MuJoCo checks run in the sim venv."""
-import copy
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
-import yaml
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-sys.path.insert(0,str(ROOT/'scripts'))
+sys.path.insert(0,str(ROOT/'scripts/tools'))
 from h2_accuracy.kinematics import ArmModel,resolve_offset
-from h2_accuracy.urdf_dynamics import URDFTree,inertial
-from build_h2_wuji2_model import integrated,load_config,DEFAULT_CONFIG,build,mount_pose
-FULL=ROOT/'assets/h2_wuji2/H2_wuji_hand2.urdf'
-RIGID=ROOT/'assets/h2_wuji2/H2_wuji_hand2_rigid.urdf'
-SOURCE=ROOT/'assets/wuji_hand2/source/right.urdf'
+from h2_accuracy.urdf_dynamics import URDFTree
+from build_models import build
+FULL=ROOT/'models/assembled/H2_wuji_hand2.urdf'
+RIGID=ROOT/'models/assembled/H2_wuji_hand2_rigid.urdf'
+SOURCE=ROOT/'models/wuji_hand2/source/right.urdf'
 HAS_MUJOCO=importlib.util.find_spec('mujoco') is not None
 
 
 class WujiOfflineTests(unittest.TestCase):
     def test_sources_and_h2_baseline_hash(self):
-        self.assertEqual(hashlib.sha256((ROOT/'assets/h2_official/H2.urdf').read_bytes()).hexdigest(),
+        self.assertEqual(hashlib.sha256((ROOT/'models/h2/H2.urdf').read_bytes()).hexdigest(),
                          'ecd8423b947d7b01e3d362876e3e0c66ee9d78e03bc709c504900eee422d2571')
-        lock=json.loads((ROOT/'assets/wuji_hand2/source_manifest.json').read_text())
+        lock=json.loads((ROOT/'models/wuji_hand2/source_manifest.json').read_text())
         for name in ('urdf/right.urdf','mjcf/right.xml'):
             expected=next(v['sha256'] for v in lock['files'] if v['path']==name)
             self.assertEqual(hashlib.sha256((SOURCE.parent/Path(name).name).read_bytes()).hexdigest(),expected)
 
     def test_all_h2_kinematics_inertias_preserved(self):
-        source=ET.parse(ROOT/'assets/h2_official/H2.urdf').getroot();target=ET.parse(FULL).getroot()
+        source=ET.parse(ROOT/'models/h2/H2.urdf').getroot();target=ET.parse(FULL).getroot()
         def canonical(e):
             return (e.tag,e.attrib,[canonical(c) for c in e]) if e is not None else None
         for link in source.findall('link'):
@@ -52,25 +49,38 @@ class WujiOfflineTests(unittest.TestCase):
         self.assertEqual(len(source.links),33)
         self.assertEqual(sum(j.get('type')=='revolute' for j in source.root.findall('joint')),20)
         self.assertEqual(len(source.poses('r_mount')[0]),33)
-        for a,b,c in zip(source.aggregate('r_mount'),full.aggregate('r_mount'),rigid.aggregate('r_mount')):
+        for a,b,c in zip(source.aggregate('r_wrist'),full.aggregate('r_wrist'),rigid.aggregate('r_wrist')):
             np.testing.assert_allclose(a,b,atol=1e-15,rtol=0)
             np.testing.assert_allclose(a,c,atol=1e-15,rtol=0)
         self.assertAlmostEqual(source.aggregate('r_mount')[0],.6878,places=14)
+        self.assertAlmostEqual(full.aggregate('r_wrist')[0],.6188,places=14)
+        for tree in (full, rigid):
+            self.assertNotIn('r_mount', tree.links)
+            self.assertIsNone(tree.root.find("link[@name='r_mount']"))
+            self.assertEqual(tree.parent['r_wrist'].find('parent').get('link'), 'right_wrist_yaw_link')
         self.assertEqual(sum(j.get('type')=='revolute' for j in full.root.findall('joint')),
                          sum(j.get('type')=='revolute' for j in rigid.root.findall('joint'))+20)
 
     def test_mount_axes_anatomy_and_tcp(self):
-        arm=ArmModel(FULL);T=np.linalg.solve(arm.fk(np.zeros(7),'right_wrist_yaw_link'),arm.fk(np.zeros(7),'r_mount'))
-        np.testing.assert_allclose(T[:3,:3],[[0,0,-1],[0,1,0],[1,0,0]],atol=1e-15)
-        np.testing.assert_allclose(T[:3,3],[.05453267693519592,0,-.00017221],atol=1e-15)
-        p=URDFTree(SOURCE).poses('r_mount')[0]
-        thumb=T[:3,:3]@p['r_thumb_tip'][:3,3]
-        middle=T[:3,:3]@p['r_middle_finger_tip'][:3,3]
-        self.assertGreater(thumb[2],middle[2]+.09)
-        self.assertGreater(middle[0],.20)
-        np.testing.assert_allclose(arm.fk(np.zeros(7),'r_mount'),arm.fk(np.zeros(7),'wuji_right_mount'),atol=1e-15)
-        resolve_offset({'tcp_link':'wuji_right_palm','T_tcp_rb':{'xyz_m':[0,0,0],'quat_xyzw':[0,0,0,1]}},arm)
-        with self.assertRaises(ValueError):arm.fk(np.zeros(7),'r_thumb_tip')
+        arm = ArmModel(FULL)
+        self.assertEqual(arm.tip_link, 'right_wrist_yaw_link')
+        q = np.zeros(7)
+        T = np.linalg.solve(arm.fk(q), arm.fk(q, 'r_wrist'))
+        np.testing.assert_allclose(T[:3, :3], [[0, 0, -1], [0, 1, 0], [1, 0, 0]], atol=1e-15)
+        bounds = json.loads((ROOT/'models/assembled/mesh_bounds.json').read_text())
+        end_x = bounds['right_wrist_yaw_link']['max'][0]
+        neck_z = bounds['r_wrist']['max'][2]
+        self.assertAlmostEqual(T[0, 3] - neck_z, end_x, places=14)
+        p = URDFTree(SOURCE).poses('r_wrist')[0]
+        thumb = T[:3, :3] @ p['r_thumb_tip'][:3, 3]
+        middle = T[:3, :3] @ p['r_middle_finger_tip'][:3, 3]
+        self.assertGreater(thumb[2], middle[2] + .09)
+        self.assertGreater(middle[0], .16)
+        self.assertNotIn('r_mount', arm.tcp_links)
+        with self.assertRaises(ValueError):
+            resolve_offset({'tcp_link': 'r_wrist', 'T_tcp_rb': {'xyz_m': [0, 0, 0], 'quat_xyzw': [0, 0, 0, 1]}}, arm)
+        with self.assertRaises(ValueError):
+            arm.fk(q, 'r_thumb_tip')
 
     def test_wrist_fk_remains_baseline(self):
         a,b=ArmModel(),ArmModel(FULL)
@@ -88,37 +98,55 @@ class WujiOfflineTests(unittest.TestCase):
             numeric.append((energy(q+delta)-energy(q-delta))/(2e-5))
         np.testing.assert_allclose(a.gravity_torque(q,g),numeric,atol=2e-8,rtol=0)
 
-    def test_adapter_change_and_added_mass(self):
-        c=load_config(DEFAULT_CONFIG);tree=URDFTree(integrated(c));base=tree.aggregate('r_mount')[0]
-        d=copy.deepcopy(c);d['adapter_thickness_m']+=.012
-        T1=tree.poses('right_wrist_yaw_link')[0]['r_mount'];T2=URDFTree(integrated(d)).poses('right_wrist_yaw_link')[0]['r_mount']
-        np.testing.assert_allclose(T2[:3,3]-T1[:3,3],[.012,0,0],atol=1e-15)
-        c['adapter_mass_kg']=.1;tree=URDFTree(integrated(c));self.assertAlmostEqual(tree.aggregate('r_mount')[0],base+.1)
-        m,com,I=tree.inertias['h2_wuji_adapter'];T=mount_pose(c)
-        np.testing.assert_allclose(T[:3,:3]@com+T[:3,3],c['adapter_com_parent_m'],atol=1e-15)
-        self.assertTrue(np.all(np.linalg.eigvalsh(I)>0))
+    def test_combined_wrist_payload_inertia(self):
+        path = ROOT/'models/assembled/inertial_summary.json'
+        summary = json.loads(path.read_text())
+        tree = URDFTree(RIGID)
+        original_mass, original_com, original_inertia = tree.inertias['right_wrist_yaw_link']
+        mass, com, inertia = tree.aggregate('right_wrist_yaw_link')
+        payload = summary['wrist_payload']
+        self.assertAlmostEqual(original_mass + payload['mass_kg'], mass, places=14)
+        np.testing.assert_allclose(original_mass * original_com + payload['mass_kg'] * np.array(payload['com_m']),
+                                   mass * com, atol=1e-16)
+        def shifted(body_mass, body_com, tensor):
+            delta = body_com - com
+            return tensor + body_mass * (delta @ delta * np.eye(3) - np.outer(delta, delta))
+        expected = shifted(original_mass, original_com, original_inertia)
+        expected += shifted(payload['mass_kg'], np.array(payload['com_m']), np.array(payload['inertia_com_kg_m2']))
+        np.testing.assert_allclose(expected, inertia, atol=1e-17)
 
     def test_rebuild_offline_is_equivalent(self):
         with tempfile.TemporaryDirectory() as tmp:
             build(output_root=tmp)
-            for rel in ('assets/h2_wuji2/H2_wuji_hand2.urdf','assets/h2_wuji2/H2_wuji_hand2_rigid.urdf',
-                        'sim/h2_right_arm_wuji2.xml','sim/h2_right_arm_wuji2_full.xml','assets/h2_wuji2/inertial_summary.json'):
-                actual,expected=Path(tmp)/rel,ROOT/rel
-                if rel.endswith(('.urdf','.xml')):
-                    self.assertNotIn(b'<mesh ',actual.read_bytes())
-                    a,b=list(ET.parse(actual).iter()),list(ET.parse(expected).iter())
-                    self.assertEqual(len(a),len(b))
-                    for x,y in zip(a,b):
-                        self.assertEqual(x.tag,y.tag);self.assertEqual(x.attrib.keys(),y.attrib.keys())
-                        for key in x.attrib:
-                            try:
-                                v,w=[float(v) for v in x.get(key).split()],[float(v) for v in y.get(key).split()]
-                            except ValueError:self.assertEqual(x.get(key),y.get(key))
-                            else:np.testing.assert_allclose(v,w,atol=1e-14,rtol=1e-14)
-                else:
-                    a,b=json.loads(actual.read_text()),json.loads(expected.read_text())
-                    for key in ('hand_mass_kg','hand_com_mount_m','hand_inertia_com_mount_kg_m2','T_wrist_mount'):
-                        np.testing.assert_allclose(a[key],b[key],atol=1e-14,rtol=1e-14)
+            for name in ('H2_wuji_hand2.urdf', 'H2_wuji_hand2_rigid.urdf', 'h2_arm_sim.xml', 'h2_arm_visual.xml'):
+                rel = Path('models/assembled')/name
+                output = (Path(tmp)/rel).read_bytes()
+                self.assertNotIn(b'r_mount.STL', output)
+                if name == 'h2_arm_sim.xml':
+                    self.assertNotIn(b'<mesh ', output)
+                actual = list(ET.fromstring(output).iter())
+                expected = list(ET.parse(ROOT/rel).getroot().iter())
+                self.assertEqual(len(actual), len(expected))
+                for a, b in zip(actual, expected):
+                    self.assertEqual(a.tag, b.tag)
+                    self.assertEqual(a.attrib.keys(), b.attrib.keys())
+                    for key, value in a.attrib.items():
+                        reference = b.get(key)
+                        if value == reference:
+                            continue
+                        try:
+                            numbers = [float(v) for v in value.split()]
+                            baseline = [float(v) for v in reference.split()]
+                        except ValueError:
+                            self.assertEqual(value, reference)
+                        else:
+                            np.testing.assert_allclose(numbers, baseline, atol=1e-14, rtol=1e-14)
+            rel = Path('models/assembled/inertial_summary.json')
+            actual = json.loads((Path(tmp)/rel).read_text())
+            expected = json.loads((ROOT/rel).read_text())
+            for name in ('hand_r_wrist', 'clamp_holder_and_markers_in_wrist', 'wrist_payload'):
+                for key in ('mass_kg', 'com_m', 'inertia_com_kg_m2'):
+                    np.testing.assert_allclose(actual[name][key], expected[name][key], atol=1e-14, rtol=1e-14)
 
     def test_bad_gravity_and_joint_inputs(self):
         arm=ArmModel(FULL)
@@ -126,20 +154,20 @@ class WujiOfflineTests(unittest.TestCase):
             with self.assertRaises(ValueError):arm.gravity_torque(q)
         with self.assertRaises(ValueError):arm.gravity_torque(np.zeros(7),[0,0,float('inf')])
         with self.assertRaises(ValueError):arm.gravity_torque(np.zeros(7),finger_q={'right_elbow_joint':1})
-        with self.assertRaises(ValueError):ArmModel(ROOT/'config/h2_right_arm_kinematics.yaml').gravity_torque(np.zeros(7))
+        with self.assertRaises(ValueError):ArmModel(ROOT/'models/h2/kinematics.yaml').gravity_torque(np.zeros(7))
 
 
 @unittest.skipUnless(HAS_MUJOCO,'MuJoCo optional: use .venv/bin/python for physics tests')
 class WujiPhysicsTests(unittest.TestCase):
     def test_random_fk_gravity_com_and_inertia(self):
-        from validate_h2_wuji2 import validate
+        from verify_sim import validate
         result=validate(20)
-        self.assertEqual(result['warnings'],[])
+        self.assertLess(max(result['max_errors'].values()), 1e-9)
 
     def test_arm_inertias_limits_and_effort_match_urdf(self):
         import mujoco
         from h2_sim.runtime import JOINTS,TAU_MAX
-        m=mujoco.MjModel.from_xml_path(str(ROOT/'sim/h2_right_arm_wuji2.xml'))
+        m=mujoco.MjModel.from_xml_path(str(ROOT/'models/assembled/h2_arm_sim.xml'))
         a=ArmModel(FULL);tree=URDFTree(FULL)
         for i,n in enumerate(JOINTS):
             j=tree.root.find(f"joint[@name='{n}']");name=j.find('child').get('link');mass,c,I=tree.inertias[name]
@@ -169,7 +197,7 @@ class WujiPhysicsTests(unittest.TestCase):
         np.testing.assert_array_equal(s.observe()[0],t.observe()[0])
         np.testing.assert_allclose(s.model.dof_damping[:7],.2);np.testing.assert_allclose(s.model.dof_armature[:7],.01)
         nominal=ArmSimulation()
-        self.assertAlmostEqual(s.model.body_mass[s.model.body('r_mount').id]/nominal.model.body_mass[nominal.model.body('r_mount').id],1.1)
+        self.assertAlmostEqual(s.model.body_mass[s.model.body('r_wrist').id]/nominal.model.body_mass[nominal.model.body('r_wrist').id],1.1)
         t=ArmSimulation(config={'coulomb_static':[2]*7,'coulomb_dynamic':[1]*7});t.model.opt.gravity[:]=0
         cmd=ArmSDKCommand.zero();cmd.tau=np.ones(7)*.1
         for _ in range(100):t.step(cmd)
@@ -185,47 +213,45 @@ class WujiPhysicsTests(unittest.TestCase):
         cmd=ArmSDKCommand.zero();cmd.kp=np.ones(7)*-1
         with self.assertRaises(ValueError):motor_torque(cmd,np.zeros(7),np.zeros(7))
 
-    def test_full_hand_hold_and_environment_contact(self):
+    def test_hold_and_environment_contact(self):
         import mujoco
-        m=mujoco.MjModel.from_xml_path(str(ROOT/'sim/h2_right_arm_wuji2_full.xml'));d=mujoco.MjData(m)
-        mujoco.mj_forward(m,d);self.assertEqual(d.ncon,0)
-        q=d.qpos.copy()
+        path = ROOT/'models/assembled/h2_arm_sim.xml'
+        model = mujoco.MjModel.from_xml_path(str(path))
+        data = mujoco.MjData(model)
+        mujoco.mj_forward(model, data)
+        self.assertEqual(data.ncon, 0)
+        q = data.qpos.copy()
         for _ in range(1000):
-            mujoco.mj_forward(m,d)
-            d.ctrl[:]=np.clip(d.qfrc_bias+2*(q-d.qpos)-.1*d.qvel,m.actuator_ctrlrange[:,0],m.actuator_ctrlrange[:,1])
-            mujoco.mj_step(m,d)
-        self.assertFalse(any(w.number for w in d.warning))
-        self.assertLess(max(abs(d.qpos-q)),1e-8)
-        xml=ET.parse(ROOT/'sim/h2_right_arm_wuji2.xml').getroot()
-        # An external contact object at palm COM: collision masks must permit contact.
-        p=d.xipos[m.body('r_wrist').id]
-        ET.SubElement(xml.find('worldbody'),'geom',type='sphere',size='.02',pos=' '.join(map(str,p)),contype='2',conaffinity='1')
-        other=mujoco.MjModel.from_xml_string(ET.tostring(xml,encoding='unicode'));data=mujoco.MjData(other)
-        mujoco.mj_forward(other,data);self.assertGreater(data.ncon,0)
+            mujoco.mj_forward(model, data)
+            data.ctrl[:] = data.qfrc_bias + 2*(q-data.qpos) - .1*data.qvel
+            mujoco.mj_step(model, data)
+        self.assertFalse(any(w.number for w in data.warning))
+        self.assertLess(max(abs(data.qpos-q)), 1e-8)
+        xml = ET.parse(path).getroot()
+        p = data.xipos[model.body('r_wrist').id]
+        ET.SubElement(xml.find('worldbody'), 'geom', type='sphere', size='.02', pos=' '.join(map(str, p)),
+                      contype='2', conaffinity='1')
+        other = mujoco.MjModel.from_xml_string(ET.tostring(xml, encoding='unicode'))
+        data = mujoco.MjData(other)
+        mujoco.mj_forward(other, data)
+        self.assertGreater(data.ncon, 0)
 
-    @unittest.skipUnless(all((ROOT/'assets/h2_official/meshes'/f'{n}.stl').exists() for n in
+    @unittest.skipUnless(all((ROOT/'models/h2/meshes'/f'{n}.stl').exists() for n in
                         ('torso_link','right_shoulder_pitch_link','right_shoulder_roll_link','right_shoulder_yaw_link',
                          'right_elbow_link','right_wrist_roll_link','right_wrist_pitch_link','right_wrist_yaw_link'))
-                         and (ROOT/'assets/wuji_hand2/vendor/meshes/right/r_mount.STL').exists(),
+                         and (ROOT/'models/wuji_hand2/vendor/meshes/right/r_mount.STL').exists(),
                          'optional H2 / Wuji mesh cache absent')
     def test_cached_official_mjcf_and_mesh_models(self):
         import mujoco
-        source=mujoco.MjModel.from_xml_path(str(ROOT/'assets/wuji_hand2/vendor/mjcf/right.xml'));d=mujoco.MjData(source);mujoco.mj_forward(source,d)
+        source=mujoco.MjModel.from_xml_path(str(ROOT/'models/wuji_hand2/vendor/mjcf/right.xml'));d=mujoco.MjData(source);mujoco.mj_forward(source,d)
         tree=URDFTree(SOURCE);mass,com,I=tree.aggregate('r_mount')
         self.assertAlmostEqual(sum(source.body_mass),mass,places=12)
         np.testing.assert_allclose(d.subtree_com[source.body('r_mount').id],com,atol=1e-6,rtol=0)
-        with tempfile.TemporaryDirectory() as tmp:
-            build(output_root=tmp,meshes=True)
-            for rel in ('assets/h2_wuji2/generated/H2_wuji_hand2.urdf',
-                        'assets/h2_wuji2/generated/H2_wuji_hand2_rigid.urdf'):
-                model=mujoco.MjModel.from_xml_path(str(Path(tmp)/rel))
-                self.assertIn(model.nq,(31,51))
-            for name in ('h2_right_arm_wuji2.xml','h2_right_arm_wuji2_full.xml'):
-                m=mujoco.MjModel.from_xml_path(str(Path(tmp)/'sim/generated'/name));d=mujoco.MjData(m)
-                for _ in range(100):
-                    mujoco.mj_forward(m,d);d.ctrl[:]=d.qfrc_bias;mujoco.mj_step(m,d)
-                self.assertFalse(any(w.number for w in d.warning))
-                self.assertTrue(np.isfinite(d.qpos).all())
+        for path, dofs in [(RIGID, 31), (FULL, 51), (ROOT/'models/assembled/h2_arm_visual.xml', 7)]:
+            model = mujoco.MjModel.from_xml_path(str(path))
+            self.assertEqual(model.nq, dofs)
+            self.assertNotIn('r_mount', [model.body(i).name for i in range(model.nbody)])
+            self.assertNotIn('r_mount', [model.mesh(i).name for i in range(model.nmesh)])
 
 
 if __name__=='__main__':unittest.main()

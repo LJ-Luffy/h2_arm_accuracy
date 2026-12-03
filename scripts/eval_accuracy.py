@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from _analysis_cli import metadata, parser, run, samples, save_metadata
+from tools.analysis_cli import metadata, parser, run, samples, save_metadata
 from h2_accuracy.accuracy import save_accuracy
 from h2_accuracy.calibration import load_calibration
 from h2_accuracy.kinematics import read_offset
@@ -16,7 +16,7 @@ def read_waypoints(path, tcp_link):
         raise ValueError("点位 JSON 须为包含 ap 列表的对象")
     if waypoints.get("tcp_link", tcp_link) != tcp_link:
         raise ValueError("waypoint TCP link disagrees with offset calibration")
-    if waypoints.get("target_frame", "torso_link") != "torso_link":
+    if any(waypoints.get(key, "torso_link") != "torso_link" for key in ("base_link", "target_frame")):
         raise ValueError("AP target_position_m must be in torso_link")
     for stage in ("rp", "calib", "ap"):
         points = waypoints.get(stage, [])

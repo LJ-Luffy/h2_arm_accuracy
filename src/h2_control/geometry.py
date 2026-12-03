@@ -7,9 +7,22 @@ This is a planning proxy, not certification of hardware or optical visibility.
 """
 
 import numpy as np
-from pathlib import Path
+import yaml
+from h2_accuracy.kinematics import read_offset
+from h2_accuracy.stl_utils import stl_triangles
 from h2_accuracy.urdf_dynamics import origin, numbers
-from .model import vector
+from .model import ROOT, vector
+
+MOUNT_CONFIG = ROOT / 'config/mount_and_markers.yaml'
+CAMERAS_CONFIG = ROOT / 'config/cameras_sim.yaml'
+
+
+def load_optics():
+    """Return the configured offset, camera poses and marker centres in RB axes."""
+    _, offset = read_offset(MOUNT_CONFIG)
+    markers = yaml.safe_load(MOUNT_CONFIG.read_text())['marker_geometry']
+    cameras = yaml.safe_load(CAMERAS_CONFIG.read_text())['cameras']
+    return offset, cameras, np.array([markers[f'M{i}']['rb_m'] for i in range(1, 5)])
 
 
 def box_gap(a, b):
@@ -28,7 +41,7 @@ def ray_box(camera, point, box):
     c, r, h = box
     a = r.T @ (camera - c)
     d = r.T @ (point - camera)
-    t0, t1 = 0.0, 0.995  # exclude contact at the marker itself
+    t0, t1 = 0.0, 1 - 1e-8
     for x, v, s in zip(a, d, h):
         if abs(v) < 1e-12:
             if abs(x) > s:
@@ -55,17 +68,23 @@ class SafetyGeometry:
                 name == "torso_link"
                 or name == "pelvis"
                 or name.startswith(
-                    ("head_", "left_", "right_hip_", "right_knee_")
+                    ("head_", "left_", "right_hip_", "right_knee_", "right_ankle_")
                 )
             ):
                 for box in self._boxes(name, base @ P[name]):
                     self.static.append(box)
                     self.body_names.append(name)
-        self.optical_meshes = {}
-        path=Path(__file__).resolve().parents[2]/'assets/bracket_cad/optical_surfaces.npz'
-        with np.load(path) as f:
-            self.optical_meshes={k:f[k].astype(float) for k in f.files}
-        self.marker_radii=[float(tree.links[f'marker_M{i}'].find('collision/geometry/sphere').get('radius')) for i in range(1,5)]
+        self.optical_surfaces = {}
+        for name in ('wrist_clamp', 'marker_holder'):
+            triangles = stl_triangles(ROOT / 'models/bracket' / f'{name}.stl')
+            lo, hi = triangles.min(axis=1), triangles.max(axis=1)
+            bottom, top = lo.min(axis=0), hi.max(axis=0)
+            bound = ((bottom + top) / 2, np.eye(3), (top - bottom) / 2)
+            self.optical_surfaces[name] = (triangles, lo, hi, bound)
+        self.marker_radii = np.array([
+            float(tree.links[f'marker_M{i}'].find('collision/geometry/sphere').get('radius'))
+            for i in range(1, 5)
+        ])
         self.moving = []
         for i, link in enumerate(arm.links):
             poses, _, anc = tree.poses(link)
@@ -82,8 +101,8 @@ class SafetyGeometry:
                 B = T @ origin(c.find("origin"))
                 yield B[:3, 3], B[:3, :3], (numbers(b.get("size")) / 2 if b is not None else np.full(3,float(sphere.get("radius"))))
 
-    def moving_boxes(self, q):
-        F, _, _ = self.arm.frames(q)
+    def moving_boxes(self, q, frames=None):
+        F = self.arm.frames(q)[0] if frames is None else frames
         return [
             (i, n, (F[i, :3, :3] @ c + F[i, :3, 3], F[i, :3, :3] @ r, h))
             for i, n, (c, r, h) in self.moving
@@ -109,24 +128,14 @@ class SafetyGeometry:
         return float(gaps.max(axis=1).min())
 
     def camera_visibility(self, q, offset, cameras, markers):
-        T = self.arm.fk(q) @ offset
+        frames = self.arm.frames(q)[0]
+        wrist = frames[-1]
+        T = wrist @ offset
         points = np.asarray(markers) @ T[:3, :3].T + T[:3, 3]
-        boxes = self.static + [b for _, n, b in self.moving_boxes(q)
-                               if n not in self.optical_meshes and not n.startswith('marker_M')]
-        wrist=self.arm.frames(q)[0][-1]
-        local_points=(points-wrist[:3,3])@wrist[:3,:3]
-        surfaces=[(tri,tri.min(axis=1),tri.max(axis=1)) for tri in self.optical_meshes.values()]
-        # CAD triangle rays preserve the clamp cavity and holder's open arms.
-        def occluded(c,p,index):
-            if any(ray_box(c,p,b) for b in boxes): return True
-            lc=(c-wrist[:3,3])@wrist[:3,:3]
-            if any(ray_triangles(lc,local_points[index],tri,lo,hi) for tri,lo,hi in surfaces): return True
-            # Other physical markers can obscure the target marker.
-            for j,other in enumerate(points):
-                if j==index: continue
-                d=p-c;t=np.clip((other-c)@d/(d@d),0,.995)
-                if np.linalg.norm(c+t*d-other)<self.marker_radii[j]: return True
-            return False
+        boxes = self.static + [box for _, name, box in self.moving_boxes(q, frames)
+                               if name not in self.optical_surfaces and not name.startswith('marker_M')]
+        centers, axes, halves = (np.array(values) for values in zip(*boxes))
+
         visible = []
         for camera in cameras:
             c = vector(camera["position_m"], 3)
@@ -143,21 +152,47 @@ class SafetyGeometry:
                 & (abs(rays @ x) < depth * np.tan(fov[0]))
                 & (abs(rays @ y) < depth * np.tan(fov[1]))
             )
-            visible.append(
-                [
-                    bool(ok and not occluded(c, p, index))
-                    for index,(ok, p) in enumerate(zip(inside, points))
-                ]
-            )
+            local_camera = (c - wrist[:3, 3]) @ wrist[:3, :3]
+            for index in np.flatnonzero(inside):
+                ray = rays[index]
+                endpoint = points[index] - self.marker_radii[index] * ray / np.linalg.norm(ray)
+                if blocked_by_boxes(c, endpoint, centers, axes, halves):
+                    inside[index] = False
+                    continue
+                local_end = (endpoint - wrist[:3, 3]) @ wrist[:3, :3]
+                if any(ray_box(local_camera, local_end, bound) and ray_triangles(local_camera, local_end, tri, lo, hi)
+                       for tri, lo, hi, bound in self.optical_surfaces.values()):
+                    inside[index] = False
+                    continue
+                segment = endpoint - c
+                t = np.clip((points - c) @ segment / (segment @ segment), 0, 1)
+                distances = np.linalg.norm(c + t[:, None] * segment - points, axis=1)
+                distances[index] = np.inf
+                inside[index] = np.all(distances > self.marker_radii)
+            visible.append(inside)
         return np.array(visible)
+
+
+def blocked_by_boxes(start, end, centers, axes, halves):
+    """The same segment/box slab test as ray_box, batched over the arm."""
+    starts = np.einsum('nji,nj->ni', axes, start - centers)
+    directions = np.einsum('nji,j->ni', axes, end - start)
+    parallel = abs(directions) < 1e-12
+    safe = np.where(parallel, 1., directions)
+    low = (-halves - starts) / safe
+    high = (halves - starts) / safe
+    entering = np.where(parallel, -np.inf, np.minimum(low, high)).max(axis=1)
+    leaving = np.where(parallel, np.inf, np.maximum(low, high)).min(axis=1)
+    outside = np.any(parallel & (abs(starts) > halves), axis=1)
+    return bool(np.any(~outside & (np.maximum(entering, 0) <= np.minimum(leaving, 1 - 1e-8))))
 
 
 def ray_triangles(start, end, triangles, lo=None, hi=None):
     """Finite Möller–Trumbore ray, both sides; metres, no external dependency."""
     d=end-start
-    # Reject whole mesh and then individual triangle AABBs before intersection.
+    # Reject individual triangle AABBs before intersection.
     if lo is None: lo=triangles.min(axis=1);hi=triangles.max(axis=1)
-    t0=np.zeros(len(lo));t1=np.full(len(lo),.999)
+    t0=np.zeros(len(lo));t1=np.full(len(lo),1-1e-8)
     for k in range(3):
         if abs(d[k])<1e-12:
             t0=np.where((start[k]<lo[:,k])|(start[k]>hi[:,k]),2,t0)
@@ -173,4 +208,4 @@ def ray_triangles(start, end, triangles, lo=None, hi=None):
     s=start-tri[:,0];u=np.einsum('ij,ij->i',s,h)*inv
     cross=np.cross(s,e1);v=cross@d*inv
     t=np.einsum('ij,ij->i',e2,cross)*inv
-    return bool(np.any(good&(u>=0)&(v>=0)&(u+v<=1)&(t>1e-8)&(t<.999)))
+    return bool(np.any(good&(u>=0)&(v>=0)&(u+v<=1)&(t>1e-8)&(t<1-1e-8)))

@@ -33,12 +33,12 @@ class ControlPhysicsTests(unittest.TestCase):
     def test_noise_quantization_and_mass_mismatch_active(self):
         from h2_sim.runtime import ArmSimulation
 
-        s = ArmSimulation(config=ROOT / "config/sim_realistic.yaml")
+        s = ArmSimulation(profile="perturbed")
         q, _ = s.observe()
         quantum = s.config["encoder_quantization_rad"]
         np.testing.assert_allclose(q / quantum, np.round(q / quantum))
         nominal = ArmSimulation()
-        body = s.model.body("r_mount").id
+        body = s.model.body("r_wrist").id
         self.assertAlmostEqual(
             s.model.body_mass[body] / nominal.model.body_mass[body], 1.2
         )

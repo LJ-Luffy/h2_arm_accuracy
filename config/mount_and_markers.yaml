@@ -1,0 +1,36 @@
+base_link: torso_link
+tcp_link: right_wrist_yaw_link
+
+hand_mount:
+  # H2 手腕系 → Wuji r_wrist。用官方 STL 的端面定轴向零间隙，单位 m、rad。
+  xyz_m: [0.06052936287596822, 0.0, -0.00017221]
+  rpy_rad: [0.0, -1.5707963267948966, 0.0]
+
+bracket:
+  selected_mount: negative_y_rear_lower
+  # 实心材料密度。称重后填对应质量（kg），按重量缩放 CAD 惯量。
+  material_density_g_cm3: 1.24
+  measured_mass_kg: {wrist_clamp: null, marker_holder: null}
+  # 默认 Ø9.5 mm。球心沿球座轴线的高度 = 底座高度 + 直径/2 + 实测修正。
+  marker_diameter_mm: 9.5
+  marker_base_height_mm: 0.0
+  marker_center_correction_mm: 0.0
+  marker_mass_kg: 0.001
+
+# 以下球心和偏移由 scripts/tools/parse_bracket_cad.py 按 STEP 与球尺寸更新。
+T_tcp_rb:
+  xyz_m: [0.030613250918119658, -0.06043822600839965, -0.00988225942681388]
+  quat_xyzw: [0, 0, 0, 1]
+marker_geometry:
+  M1:
+    center_wrist_m: [0.044486304837, -0.052950639701, 0.017559258867]
+    rb_m: [0.013873053919, 0.007487586307, 0.027441518293]
+  M2:
+    center_wrist_m: [0.004486679612, -0.052914839132, 0.017728669961]
+    rb_m: [-0.026126571307, 0.007523386876, 0.027610929388]
+  M3:
+    center_wrist_m: [0.044253364675, -0.052950431215, -0.037440247848]
+    rb_m: [0.013640113757, 0.007487794794, -0.027557988421]
+  M4:
+    center_wrist_m: [0.029226654548, -0.082936993985, -0.037376718687]
+    rb_m: [-0.00138659637, -0.022498767977, -0.027494459261]

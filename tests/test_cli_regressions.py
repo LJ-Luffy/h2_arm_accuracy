@@ -14,7 +14,7 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-ENTRYPOINTS = ("inspect_h2_model", "generate_demo_data", "eval_repeatability",
+ENTRYPOINTS = ("inspect_model", "tools/generate_demo_data", "eval_repeatability",
                "calibrate_world_to_torso", "eval_accuracy")
 
 
@@ -25,11 +25,11 @@ class CliRegressionTests(unittest.TestCase):
         cls.addClassCleanup(cls.temp.cleanup)
         cls.work = Path(cls.temp.name)
         cls.repo = cls.work / "standalone project"
-        for folder in ("scripts", "src", "config", "assets"):
+        for folder in ("scripts", "src", "config", "models"):
             shutil.copytree(ROOT / folder, cls.repo / folder,
-                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "meshes", "vendor", "cache"))
         cls.data = cls.work / "measurements"
-        cls.call("generate_demo_data", "--out", cls.data)
+        cls.call("tools/generate_demo_data", "--out", cls.data, "--tcp-link", "right_hand_link")
 
     @classmethod
     def call(cls, name, *args, error=False):
@@ -53,8 +53,8 @@ class CliRegressionTests(unittest.TestCase):
         for name in ENTRYPOINTS:
             with self.subTest(name=name):
                 self.assertIn("usage:", self.call(name, "--help").stdout)
-        self.call("generate_demo_data", "--out", self.work / "bad", "--seed", -1, error=True)
-        self.call("generate_demo_data", "--out", self.work / "bad", "--model", "absent.urdf", error=True)
+        self.call("tools/generate_demo_data", "--out", self.work / "bad", "--seed", -1, error=True)
+        self.call("tools/generate_demo_data", "--out", self.work / "bad", "--model", "absent.urdf", error=True)
         self.call("eval_repeatability", *self.arguments("rp", self.work / "bad"),
                   "--settle-s", "nan", error=True)
         self.call("calibrate_world_to_torso", *self.arguments("calib", self.work / "bad"),
@@ -64,22 +64,22 @@ class CliRegressionTests(unittest.TestCase):
     def test_inspection_nested_outputs_and_bad_yaml(self):
         model = self.work / "nested/model/model.yaml"
         offset = self.work / "nested/offset/offset.yaml"
-        self.call("inspect_h2_model", "--write-config", model, "--offset",
+        self.call("inspect_model", "--write-config", model, "--offset",
                   self.data / "offset.yaml", "--write-offset", offset)
-        self.assertEqual(yaml.safe_load(model.read_text())["tcp_link"], "right_hand_link")
+        self.assertEqual(yaml.safe_load(model.read_text())["tcp_link"], "right_wrist_yaw_link")
         self.assertIn("T_tcp_rb", yaml.safe_load(offset.read_text()))
         bad = self.work / "invalid.yaml"
         bad.write_text("tcp_link: [unclosed\n")
-        self.call("inspect_h2_model", "--offset", bad, error=True)
+        self.call("inspect_model", "--offset", bad, error=True)
         bad.write_text("[]\n")
-        self.call("inspect_h2_model", "--offset", bad, error=True)
+        self.call("inspect_model", "--offset", bad, error=True)
 
     def test_inspect_bracket_and_four_marker_assembly(self):
         mesh = self.work / "bracket.stl"
         mesh.write_text("solid bracket\nfacet normal 0 0 1\nouter loop\n"
                         "vertex 0 0 0\nvertex 20 0 0\nvertex 0 10 0\n"
                         "endloop\nendfacet\nendsolid bracket\n")
-        self.call("inspect_h2_model", "--bracket-stl", mesh, error=True)
+        self.call("inspect_model", "--bracket-stl", mesh, error=True)
         source = self.work / "assembly.yaml"
         centers = [[0, 0, 0], [.062, .001, .004], [.013, .043, -.002], [-.011, .017, .031]]
         source.write_text(yaml.safe_dump({"tcp_link": "right_hand_link", "T_tcp_cad": {
@@ -87,7 +87,7 @@ class CliRegressionTests(unittest.TestCase):
                 f"m{i}": {"cad_m": (np.asarray(p) + [.01, .02, -.03]).tolist(), "rb_m": p}
                 for i, p in enumerate(centers)}}))
         result = self.work / "assembly-output/offset.yaml"
-        proc = self.call("inspect_h2_model", "--bracket-stl", mesh, "--bracket-unit", "mm",
+        proc = self.call("inspect_model", "--bracket-stl", mesh, "--bracket-unit", "mm",
                          "--offset", source, "--write-offset", result)
         self.assertIn("Bracket STL in metres", proc.stdout)
         output = yaml.safe_load(result.read_text())
@@ -114,14 +114,14 @@ class CliRegressionTests(unittest.TestCase):
         self.assertIn("T_tcp_rb: expected finite 4x4 matrix", proc.stderr)
 
     def test_inspect_does_not_overwrite_inputs(self):
-        model = self.repo / "assets/h2_official/H2.urdf"
+        model = self.repo / "models/h2/H2.urdf"
         before = model.read_bytes()
-        self.call("inspect_h2_model", "--write-config", model, error=True)
-        self.call("inspect_h2_model", "--offset", self.data / "offset.yaml",
+        self.call("inspect_model", "--write-config", model, error=True)
+        self.call("inspect_model", "--offset", self.data / "offset.yaml",
                   "--write-offset", model, error=True)
         self.assertEqual(model.read_bytes(), before)
         same = self.work / "same.yaml"
-        self.call("inspect_h2_model", "--offset", self.data / "offset.yaml",
+        self.call("inspect_model", "--offset", self.data / "offset.yaml",
                   "--write-config", same, "--write-offset", same, error=True)
 
     def test_analysis_does_not_overwrite_input(self):
@@ -146,8 +146,8 @@ class CliRegressionTests(unittest.TestCase):
             fit = yaml.safe_load((directory / "world_to_torso_calib.yaml").read_text())
             self.assertLess(fit["loocv_rmse_mm"], .4)
             self.assertEqual(fit["model_sha256"], hashlib.sha256(
-                (self.repo / "assets/h2_official/H2.urdf").read_bytes()).hexdigest())
-            self.assertEqual(Path(fit["model_source"]), self.repo / "assets/h2_official/H2.urdf")
+                (self.repo / "models/h2/H2.urdf").read_bytes()).hexdigest())
+            self.assertEqual(Path(fit["model_source"]), self.repo / "models/h2/H2.urdf")
         # Also exercise UTF-8 BOM in the external command target file.
         waypoints = self.work / "bom-waypoints.json"
         waypoints.write_text((self.data / "waypoints.json").read_text(), encoding="utf-8-sig")

@@ -11,7 +11,7 @@ from h2_accuracy.urdf_dynamics import URDFTree, origin, numbers
 from h2_accuracy.kinematics import urdf_chain
 
 ROOT = Path(__file__).resolve().parents[2]
-MODEL = ROOT / "assets/h2_wuji2/H2_wuji_hand2_rigid.urdf"
+MODEL = ROOT / "models/assembled/H2_wuji_hand2_rigid.urdf"
 TCP = "right_wrist_yaw_link"
 TAU_MAX = np.array([130.0, 60.0, 60.0, 60.0, 60.0, 10.0, 10.0])
 
@@ -25,6 +25,8 @@ def vector(x, size=7):
 
 class ArmKinematics:
     def __init__(self, source=MODEL, tcp_link=TCP):
+        if tcp_link != TCP:
+            raise ValueError(f"Arm control uses {TCP}")
         self.tree = tree = URDFTree(source)
         chain = urdf_chain(source, tip=TCP)
         self.names = [j["name"] for j in chain]
@@ -36,11 +38,6 @@ class ArmKinematics:
         self.lower = np.array([j["limits"]["lower"] for j in chain])
         self.upper = np.array([j["limits"]["upper"] for j in chain])
         self.tcp_link = tcp_link
-        # All descendants in this model are rigid. Reject articulated fingers.
-        poses, _, ancestors = tree.poses(TCP)
-        if tcp_link not in poses or ancestors[tcp_link]:
-            raise ValueError("tcp_link must be wrist or its rigid descendant")
-        self.tcp_offset = poses[tcp_link]
         mass, com, inertia = [], [], []
         for link in self.links:
             local, _, anc = tree.poses(link)
@@ -79,11 +76,11 @@ class ArmKinematics:
         return np.array(frames), np.array(p), np.array(a)
 
     def fk(self, q):
-        return self.frames(q)[0][-1] @ self.tcp_offset
+        return self.frames(q)[0][-1]
 
     def jacobian(self, q):
         F, p, a = self.frames(q)
-        T = F[-1] @ self.tcp_offset
+        T = F[-1]
         return np.vstack((np.cross(a, T[:3, 3] - p).T, a.T))
 
     def gravity(self, q, gravity=(0.0, 0.0, -9.81)):
@@ -116,7 +113,8 @@ class ArmKinematics:
         return {
             "manipulability": float(np.prod(s)),
             "sigma_min": float(s[-1]),
-            "limit_margin_deg": float(
-                np.rad2deg(np.minimum(q - self.lower, self.upper - q).min())
-            ),
+            "limit_margin_deg": self.limit_margin_deg(q),
         }
+
+    def limit_margin_deg(self, q):
+        return float(np.rad2deg(np.minimum(q - self.lower, self.upper - q).min()))

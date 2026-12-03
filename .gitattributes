@@ -1,5 +1,5 @@
-# Preserve the upstream URDF byte for byte, including its original CRLF endings.
-/assets/h2_official/H2.urdf -text whitespace=cr-at-eol
+# 保留官方 URDF 的字节和 CRLF 换行。
+/models/h2/H2.urdf -text whitespace=cr-at-eol
 
-# Preserve original CAD exporter whitespace as well as its CRLF bytes.
-/assets/bracket_cad/*.STEP -text -whitespace
+# 保留原始 STEP 的空白和 CRLF 换行。
+/models/bracket/*.STEP -text -whitespace

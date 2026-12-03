@@ -1,0 +1,313 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="H2_wuji_hand2_rigid">
+  <compiler angle="radian" inertiafromgeom="false" fusestatic="false" />
+  <option timestep="0.001" gravity="0 0 -9.81" integrator="implicitfast" solver="Newton" iterations="100" tolerance="1e-12" />
+  <default>
+    <joint damping="0" armature="0" frictionloss="0" />
+    <geom contype="1" conaffinity="2" friction="0.8 0.005 0.0001" density="0" rgba="0.4 0.5 0.6 1" />
+  </default>
+  <asset>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.18 0.24 0.31" rgb2="0.58 0.66 0.74" width="512" height="1024" />
+    <material name="reflective_ball" rgba="0.95 0.98 0.72 1" specular="0.85" shininess="0.8" emission="0.35" />
+    <mesh name="wrist_seal" vertex="-0.00035 0.012699999999999999 0 -0.00035 0.012455973061121025 0.0024776470896048287 -0.00035 0.01173327006289334 0.0048600795910366404 -0.00035 0.010559664076242325 0.0070557419593489474 -0.00035 0.0089802561210691537 0.0089802561210691519 -0.00035 0.0070557419593489492 0.010559664076242325 -0.00035 0.0048600795910366404 0.01173327006289334 -0.00035 0.0024776470896048296 0.012455973061121025 -0.00035 7.7765071745856926e-19 0.012699999999999999 -0.00035 -0.0024776470896048278 0.012455973061121025 -0.00035 -0.0048600795910366396 0.01173327006289334 -0.00035 -0.0070557419593489448 0.010559664076242327 -0.00035 -0.0089802561210691519 0.0089802561210691537 -0.00035 -0.010559664076242325 0.0070557419593489474 -0.00035 -0.01173327006289334 0.0048600795910366413 -0.00035 -0.012455973061121025 0.002477647089604833 -0.00035 -0.012699999999999999 1.5553014349171385e-18 -0.00035 -0.012455973061121025 -0.00247764708960483 -0.00035 -0.011733270062893342 -0.0048600795910366387 -0.00035 -0.010559664076242327 -0.0070557419593489448 -0.00035 -0.0089802561210691554 -0.0089802561210691519 -0.00035 -0.0070557419593489474 -0.010559664076242325 -0.00035 -0.0048600795910366474 -0.011733270062893339 -0.00035 -0.0024776470896048339 -0.012455973061121025 -0.00035 -2.3329521523757078e-18 -0.012699999999999999 -0.00035 0.0024776470896048296 -0.012455973061121025 -0.00035 0.004860079591036643 -0.01173327006289334 -0.00035 0.0070557419593489431 -0.010559664076242327 -0.00035 0.0089802561210691502 -0.0089802561210691554 -0.00035 0.010559664076242325 -0.0070557419593489474 -0.00035 0.011733270062893339 -0.0048600795910366474 -0.00035 0.012455973061121025 -0.0024776470896048348 0.00035 0.012699999999999999 0 0.00035 0.012455973061121025 0.0024776470896048287 0.00035 0.01173327006289334 0.0048600795910366404 0.00035 0.010559664076242325 0.0070557419593489474 0.00035 0.0089802561210691537 0.0089802561210691519 0.00035 0.0070557419593489492 0.010559664076242325 0.00035 0.0048600795910366404 0.01173327006289334 0.00035 0.0024776470896048296 0.012455973061121025 0.00035 7.7765071745856926e-19 0.012699999999999999 0.00035 -0.0024776470896048278 0.012455973061121025 0.00035 -0.0048600795910366396 0.01173327006289334 0.00035 -0.0070557419593489448 0.010559664076242327 0.00035 -0.0089802561210691519 0.0089802561210691537 0.00035 -0.010559664076242325 0.0070557419593489474 0.00035 -0.01173327006289334 0.0048600795910366413 0.00035 -0.012455973061121025 0.002477647089604833 0.00035 -0.012699999999999999 1.5553014349171385e-18 0.00035 -0.012455973061121025 -0.00247764708960483 0.00035 -0.011733270062893342 -0.0048600795910366387 0.00035 -0.010559664076242327 -0.0070557419593489448 0.00035 -0.0089802561210691554 -0.0089802561210691519 0.00035 -0.0070557419593489474 -0.010559664076242325 0.00035 -0.0048600795910366474 -0.011733270062893339 0.00035 -0.0024776470896048339 -0.012455973061121025 0.00035 -2.3329521523757078e-18 -0.012699999999999999 0.00035 0.0024776470896048296 -0.012455973061121025 0.00035 0.004860079591036643 -0.01173327006289334 0.00035 0.0070557419593489431 -0.010559664076242327 0.00035 0.0089802561210691502 -0.0089802561210691554 0.00035 0.010559664076242325 -0.0070557419593489474 0.00035 0.011733270062893339 -0.0048600795910366474 0.00035 0.012455973061121025 -0.0024776470896048348 0.00035 0.014 0 0.00035 0.013730993925645226 0.0027312645082257954 0.00035 0.012934313455158015 0.0053575680531112568 0.00035 0.011640574572235633 0.0077779832622744309 0.00035 0.0098994949366116667 0.009899494936611665 0.00035 0.0077779832622744318 0.011640574572235633 0.00035 0.0053575680531112576 0.012934313455158015 0.00035 0.0027312645082257967 0.013730993925645226 0.00035 8.5725275940314727e-19 0.014 0.00035 -0.002731264508225795 0.013730993925645226 0.00035 -0.0053575680531112559 0.012934313455158015 0.00035 -0.0077779832622744275 0.011640574572235636 0.00035 -0.009899494936611665 0.0098994949366116667 0.00035 -0.011640574572235635 0.0077779832622744309 0.00035 -0.012934313455158015 0.0053575680531112585 0.00035 -0.013730993925645226 0.0027312645082258006 0.00035 -0.014 1.7145055188062945e-18 0.00035 -0.013730993925645226 -0.0027312645082257971 0.00035 -0.012934313455158017 -0.0053575680531112559 0.00035 -0.011640574572235636 -0.0077779832622744275 0.00035 -0.0098994949366116684 -0.009899494936611665 0.00035 -0.0077779832622744309 -0.011640574572235633 0.00035 -0.0053575680531112646 -0.012934313455158011 0.00035 -0.0027312645082258015 -0.013730993925645224 0.00035 -2.5717582782094414e-18 -0.014 0.00035 0.0027312645082257963 -0.013730993925645226 0.00035 0.0053575680531112602 -0.012934313455158013 0.00035 0.0077779832622744257 -0.011640574572235636 0.00035 0.0098994949366116632 -0.0098994949366116684 0.00035 0.011640574572235633 -0.0077779832622744309 0.00035 0.012934313455158011 -0.0053575680531112654 0.00035 0.013730993925645224 -0.0027312645082258023 -0.00035 0.014 0 -0.00035 0.013730993925645226 0.0027312645082257954 -0.00035 0.012934313455158015 0.0053575680531112568 -0.00035 0.011640574572235633 0.0077779832622744309 -0.00035 0.0098994949366116667 0.009899494936611665 -0.00035 0.0077779832622744318 0.011640574572235633 -0.00035 0.0053575680531112576 0.012934313455158015 -0.00035 0.0027312645082257967 0.013730993925645226 -0.00035 8.5725275940314727e-19 0.014 -0.00035 -0.002731264508225795 0.013730993925645226 -0.00035 -0.0053575680531112559 0.012934313455158015 -0.00035 -0.0077779832622744275 0.011640574572235636 -0.00035 -0.009899494936611665 0.0098994949366116667 -0.00035 -0.011640574572235635 0.0077779832622744309 -0.00035 -0.012934313455158015 0.0053575680531112585 -0.00035 -0.013730993925645226 0.0027312645082258006 -0.00035 -0.014 1.7145055188062945e-18 -0.00035 -0.013730993925645226 -0.0027312645082257971 -0.00035 -0.012934313455158017 -0.0053575680531112559 -0.00035 -0.011640574572235636 -0.0077779832622744275 -0.00035 -0.0098994949366116684 -0.009899494936611665 -0.00035 -0.0077779832622744309 -0.011640574572235633 -0.00035 -0.0053575680531112646 -0.012934313455158011 -0.00035 -0.0027312645082258015 -0.013730993925645224 -0.00035 -2.5717582782094414e-18 -0.014 -0.00035 0.0027312645082257963 -0.013730993925645226 -0.00035 0.0053575680531112602 -0.012934313455158013 -0.00035 0.0077779832622744257 -0.011640574572235636 -0.00035 0.0098994949366116632 -0.0098994949366116684 -0.00035 0.011640574572235633 -0.0077779832622744309 -0.00035 0.012934313455158011 -0.0053575680531112654 -0.00035 0.013730993925645224 -0.0027312645082258023" face="0 33 1 0 32 33 1 34 2 1 33 34 2 35 3 2 34 35 3 36 4 3 35 36 4 37 5 4 36 37 5 38 6 5 37 38 6 39 7 6 38 39 7 40 8 7 39 40 8 41 9 8 40 41 9 42 10 9 41 42 10 43 11 10 42 43 11 44 12 11 43 44 12 45 13 12 44 45 13 46 14 13 45 46 14 47 15 14 46 47 15 48 16 15 47 48 16 49 17 16 48 49 17 50 18 17 49 50 18 51 19 18 50 51 19 52 20 19 51 52 20 53 21 20 52 53 21 54 22 21 53 54 22 55 23 22 54 55 23 56 24 23 55 56 24 57 25 24 56 57 25 58 26 25 57 58 26 59 27 26 58 59 27 60 28 27 59 60 28 61 29 28 60 61 29 62 30 29 61 62 30 63 31 30 62 63 31 32 0 31 63 32 32 65 33 32 64 65 33 66 34 33 65 66 34 67 35 34 66 67 35 68 36 35 67 68 36 69 37 36 68 69 37 70 38 37 69 70 38 71 39 38 70 71 39 72 40 39 71 72 40 73 41 40 72 73 41 74 42 41 73 74 42 75 43 42 74 75 43 76 44 43 75 76 44 77 45 44 76 77 45 78 46 45 77 78 46 79 47 46 78 79 47 80 48 47 79 80 48 81 49 48 80 81 49 82 50 49 81 82 50 83 51 50 82 83 51 84 52 51 83 84 52 85 53 52 84 85 53 86 54 53 85 86 54 87 55 54 86 87 55 88 56 55 87 88 56 89 57 56 88 89 57 90 58 57 89 90 58 91 59 58 90 91 59 92 60 59 91 92 60 93 61 60 92 93 61 94 62 61 93 94 62 95 63 62 94 95 63 64 32 63 95 64 64 97 65 64 96 97 65 98 66 65 97 98 66 99 67 66 98 99 67 100 68 67 99 100 68 101 69 68 100 101 69 102 70 69 101 102 70 103 71 70 102 103 71 104 72 71 103 104 72 105 73 72 104 105 73 106 74 73 105 106 74 107 75 74 106 107 75 108 76 75 107 108 76 109 77 76 108 109 77 110 78 77 109 110 78 111 79 78 110 111 79 112 80 79 111 112 80 113 81 80 112 113 81 114 82 81 113 114 82 115 83 82 114 115 83 116 84 83 115 116 84 117 85 84 116 117 85 118 86 85 117 118 86 119 87 86 118 119 87 120 88 87 119 120 88 121 89 88 120 121 89 122 90 89 121 122 90 123 91 90 122 123 91 124 92 91 123 124 92 125 93 92 124 125 93 126 94 93 125 126 94 127 95 94 126 127 95 96 64 95 127 96 96 1 97 96 0 1 97 2 98 97 1 2 98 3 99 98 2 3 99 4 100 99 3 4 100 5 101 100 4 5 101 6 102 101 5 6 102 7 103 102 6 7 103 8 104 103 7 8 104 9 105 104 8 9 105 10 106 105 9 10 106 11 107 106 10 11 107 12 108 107 11 12 108 13 109 108 12 13 109 14 110 109 13 14 110 15 111 110 14 15 111 16 112 111 15 16 112 17 113 112 16 17 113 18 114 113 17 18 114 19 115 114 18 19 115 20 116 115 19 20 116 21 117 116 20 21 117 22 118 117 21 22 118 23 119 118 22 23 119 24 120 119 23 24 120 25 121 120 24 25 121 26 122 121 25 26 122 27 123 122 26 27 123 28 124 123 27 28 124 29 125 124 28 29 125 30 126 125 29 30 126 31 127 126 30 31 127 0 96 127 31 0" />
+    <mesh name="torso_link" file="../h2/meshes/torso_link.stl" />
+    <mesh name="head_pitch_link" file="../h2/meshes/head_pitch_link.stl" />
+    <mesh name="head_yaw_link" file="../h2/meshes/head_yaw_link.stl" />
+    <mesh name="left_shoulder_pitch_link" file="../h2/meshes/left_shoulder_pitch_link.stl" />
+    <mesh name="left_shoulder_roll_link" file="../h2/meshes/left_shoulder_roll_link.stl" />
+    <mesh name="left_shoulder_yaw_link" file="../h2/meshes/left_shoulder_yaw_link.stl" />
+    <mesh name="left_elbow_link" file="../h2/meshes/left_elbow_link.stl" />
+    <mesh name="left_wrist_roll_link" file="../h2/meshes/left_wrist_roll_link.stl" />
+    <mesh name="left_wrist_pitch_link" file="../h2/meshes/left_wrist_pitch_link.stl" />
+    <mesh name="left_wrist_yaw_link" file="../h2/meshes/left_wrist_yaw_link.stl" />
+    <mesh name="left_hand_link" file="../h2/meshes/left_hand_link.stl" />
+    <mesh name="right_shoulder_pitch_link" file="../h2/meshes/right_shoulder_pitch_link.stl" />
+    <mesh name="right_shoulder_roll_link" file="../h2/meshes/right_shoulder_roll_link.stl" />
+    <mesh name="right_shoulder_yaw_link" file="../h2/meshes/right_shoulder_yaw_link.stl" />
+    <mesh name="right_elbow_link" file="../h2/meshes/right_elbow_link.stl" />
+    <mesh name="right_wrist_roll_link" file="../h2/meshes/right_wrist_roll_link.stl" />
+    <mesh name="right_wrist_pitch_link" file="../h2/meshes/right_wrist_pitch_link.stl" />
+    <mesh name="right_wrist_yaw_link" file="../h2/meshes/right_wrist_yaw_link.stl" />
+    <mesh name="r_wrist" file="../wuji_hand2/vendor/meshes/right/r_wrist.STL" />
+    <mesh name="r_thumb_proximal" file="../wuji_hand2/vendor/meshes/right/r_thumb_proximal.STL" />
+    <mesh name="r_thumb_proximal_abd" file="../wuji_hand2/vendor/meshes/right/r_thumb_proximal_abd.STL" />
+    <mesh name="r_thumb_middle" file="../wuji_hand2/vendor/meshes/right/r_thumb_middle.STL" />
+    <mesh name="r_thumb_distal" file="../wuji_hand2/vendor/meshes/right/r_thumb_distal.STL" />
+    <mesh name="r_thumb_tip_sensor_frame" file="../wuji_hand2/vendor/meshes/right/r_thumb_tip_sensor_frame.STL" />
+    <mesh name="r_index_finger_proximal" file="../wuji_hand2/vendor/meshes/right/r_index_finger_proximal.STL" />
+    <mesh name="r_index_finger_proximal_abd" file="../wuji_hand2/vendor/meshes/right/r_index_finger_proximal_abd.STL" />
+    <mesh name="r_index_finger_middle" file="../wuji_hand2/vendor/meshes/right/r_index_finger_middle.STL" />
+    <mesh name="r_index_finger_distal" file="../wuji_hand2/vendor/meshes/right/r_index_finger_distal.STL" />
+    <mesh name="r_index_finger_tip_sensor_frame" file="../wuji_hand2/vendor/meshes/right/r_index_finger_tip_sensor_frame.STL" />
+    <mesh name="r_middle_finger_proximal" file="../wuji_hand2/vendor/meshes/right/r_middle_finger_proximal.STL" />
+    <mesh name="r_middle_finger_proximal_abd" file="../wuji_hand2/vendor/meshes/right/r_middle_finger_proximal_abd.STL" />
+    <mesh name="r_middle_finger_middle" file="../wuji_hand2/vendor/meshes/right/r_middle_finger_middle.STL" />
+    <mesh name="r_middle_finger_distal" file="../wuji_hand2/vendor/meshes/right/r_middle_finger_distal.STL" />
+    <mesh name="r_middle_finger_tip_sensor_frame" file="../wuji_hand2/vendor/meshes/right/r_middle_finger_tip_sensor_frame.STL" />
+    <mesh name="r_ring_finger_proximal" file="../wuji_hand2/vendor/meshes/right/r_ring_finger_proximal.STL" />
+    <mesh name="r_ring_finger_proximal_abd" file="../wuji_hand2/vendor/meshes/right/r_ring_finger_proximal_abd.STL" />
+    <mesh name="r_ring_finger_middle" file="../wuji_hand2/vendor/meshes/right/r_ring_finger_middle.STL" />
+    <mesh name="r_ring_finger_distal" file="../wuji_hand2/vendor/meshes/right/r_ring_finger_distal.STL" />
+    <mesh name="r_ring_finger_tip_sensor_frame" file="../wuji_hand2/vendor/meshes/right/r_ring_finger_tip_sensor_frame.STL" />
+    <mesh name="r_pinky_proximal" file="../wuji_hand2/vendor/meshes/right/r_pinky_proximal.STL" />
+    <mesh name="r_pinky_proximal_abd" file="../wuji_hand2/vendor/meshes/right/r_pinky_proximal_abd.STL" />
+    <mesh name="r_pinky_middle" file="../wuji_hand2/vendor/meshes/right/r_pinky_middle.STL" />
+    <mesh name="r_pinky_distal" file="../wuji_hand2/vendor/meshes/right/r_pinky_distal.STL" />
+    <mesh name="r_pinky_tip_sensor_frame" file="../wuji_hand2/vendor/meshes/right/r_pinky_tip_sensor_frame.STL" />
+    <mesh name="wrist_clamp" file="../bracket/wrist_clamp.stl" />
+    <mesh name="marker_holder" file="../bracket/marker_holder.stl" />
+  </asset>
+  <worldbody>
+    <light pos="1 -2 2" dir="-0.3 0.4 -1" diffuse="0.8 0.8 0.8" />
+    <light pos="-1 1 1" dir="0 -0.2 -1" diffuse="0.5 0.5 0.5" />
+    <body name="torso_link" pos="0 0 0" quat="1 0 0 0">
+      <inertial mass="18.532" pos="0.0074042099999999996 0.0062804499999999999 0.21557476" fullinertia="0.28724317999999999 0.26211219000000002 0.094198309999999993 0.0009898000000000001 0.00314913 -0.01080762" />
+      <geom name="torso_link_collision" type="box" pos="-0.00061348453164100647 0 0.2215006765909493" size="0.097946379333734512 0.12752339243888855 0.23350067762658" group="3" rgba="0.69 0.74 0.79 1" />
+      <geom type="mesh" mesh="torso_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+      <body name="head_pitch_link" pos="-0.0001147 -0.0189 0.42180000000000001" quat="1 0 0 0">
+        <inertial mass="1.8200000000000001" pos="0.000126 0.018817 0.052939" fullinertia="0.0053868579999999996 0.0053244060000000003 0.001409942 -3.2999999999999998e-08 2.0866999999999999e-05 -7.4909999999999999e-06" />
+        <geom name="head_pitch_link_collision" type="box" pos="0.0058205053210258484 0.019812701269984245 0.048761876299977303" size="0.051522180438041687 0.041787298396229744 0.084738118574023247" group="3" rgba="0.69 0.74 0.79 1" />
+        <geom type="mesh" mesh="head_pitch_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+        <body name="head_yaw_link" pos="0 0.0189 0.13350000000000001" quat="1 0 0 0">
+          <inertial mass="1.3" pos="0.023654000000000001 -0.00073399999999999995 0.042314999999999998" fullinertia="0.0043674050000000004 0.0053526670000000002 0.0041369279999999998 -7.3900000000000004e-06 0.000456883 7.4630000000000004e-06" />
+          <geom name="head_yaw_link_collision" type="box" pos="0.022791087627410889 6.9290399551391602e-07 0.011467069387435913" size="0.091697931289672852 0.070022590458393097 0.10368171334266663" group="3" rgba="0.69 0.74 0.79 1" />
+          <geom type="mesh" mesh="head_yaw_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+          <body name="camera" pos="0.086669999999999997 0.029999999999999999 0.0099000000000000008" quat="1 0 0 0" />
+        </body>
+      </body>
+      <body name="left_shoulder_pitch_link" pos="0.0030848 0.11 0.36008000000000001" quat="0.99095911342767096 0.13416421100518688 0 0">
+        <inertial mass="1.1927000000000001" pos="-0.0027816999999999998 0.050393 -0.023914000000000001" fullinertia="0.0017478999999999999 0.0014061 0.0010767000000000001 2.1420000000000002e-05 -1.982e-05 0.00035139999999999998" />
+        <geom name="left_shoulder_pitch_link_collision" type="box" pos="-0.0016222186386585236 0.050013233870146223 -0.013028556481003761" size="0.05211307480931282 0.050013775974633745 0.066925613209605217" group="3" rgba="0.69 0.74 0.79 1" />
+        <geom type="mesh" mesh="left_shoulder_pitch_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+        <body name="left_shoulder_roll_link" pos="-0.0032074 0.059937999999999998 -0.039864999999999998" quat="0.99095911342767096 -0.13416421100518688 0 0">
+          <inertial mass="1.1098264900000001" pos="-0.0012675900000000001 0.0039979899999999999 -0.066526689999999999" fullinertia="0.0017650299999999999 0.0019375499999999999 0.0010644599999999999 6.2400000000000004e-06 -7.0500000000000003e-06 2.2929999999999999e-05" />
+          <geom name="left_shoulder_roll_link_collision" type="box" pos="-0.0010911896824836731 0.00054937228560447693 -0.02965715155005455" size="0.043076131492853165 0.04353802278637886 0.074555110186338425" group="3" rgba="0.69 0.74 0.79 1" />
+          <geom type="mesh" mesh="left_shoulder_roll_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+          <body name="left_shoulder_yaw_link" pos="-0.0025601 0.0036752 -0.10421" quat="1 0 0 0">
+            <inertial mass="0.35273874999999999" pos="0.00265957 0.01234537 -0.059621970000000003" fullinertia="0.00084581999999999995 0.00084387999999999998 0.00034964000000000002 -2.6930000000000001e-05 6.6639999999999999e-05 0.00017030999999999999" />
+            <geom name="left_shoulder_yaw_link_collision" type="box" pos="0.0069119501858949661 0.00099535100162029266 -0.083711241837590933" size="0.04709288664162159 0.04022773914039135 0.081569323781877756" group="3" rgba="0.69 0.74 0.79 1" />
+            <geom type="mesh" mesh="left_shoulder_yaw_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+            <body name="left_elbow_link" pos="0.016655 0.022110000000000001 -0.12792000000000001" quat="1 0 0 0">
+              <inertial mass="1.70611556" pos="0.050676659999999998 -0.021617319999999999 -0.00672238" fullinertia="0.0012043500000000001 0.0052172099999999999 0.0051391199999999996 -2.7350000000000001e-05 0.00058516000000000004 9.6399999999999992e-06" />
+              <geom name="left_elbow_link_collision" type="box" pos="0.045184284448623657 -0.02221496868878603 -0.0057290792465209961" size="0.084131151437759399 0.040223411284387112 0.044634882360696793" group="3" rgba="0.69 0.74 0.79 1" />
+              <geom type="mesh" mesh="left_elbow_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+              <body name="left_wrist_roll_link" pos="0.13119 -0.021496999999999999 -0.013769" quat="1 0 0 0">
+                <inertial mass="0.77425984000000003" pos="0.035915030000000001 -0.00154506 0.00012878999999999999" fullinertia="0.00065434 0.00063940999999999998 0.00071548 1.222e-05 5.8999999999999996e-07 -2.2400000000000002e-06" />
+                <geom name="left_wrist_roll_link_collision" type="box" pos="0.046456542262603762 2.3730099201202393e-06 -9.8720192909240723e-08" size="0.046561266830394743 0.040518958121538162 0.036927493289113045" group="3" rgba="0.69 0.74 0.79 1" />
+                <geom type="mesh" mesh="left_wrist_roll_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+                <body name="left_wrist_pitch_link" pos="0.079006999999999994 0.031144000000000002 0.00145104" quat="1 0 0 0">
+                  <inertial mass="0.61525753000000005" pos="0.024096269999999999 -0.031760650000000001 0.0013546299999999999" fullinertia="0.00040101999999999998 0.00041765999999999998 0.00041899999999999999 -9.6500000000000008e-06 3.8800000000000001e-06 -9.2999999999999999e-07" />
+                  <geom name="left_wrist_pitch_link_collision" type="box" pos="0.06219599861651659 -0.031019771471619606 -0.00052489340305328369" size="0.03617278765887022 0.035063533112406731 0.031463079154491425" group="3" rgba="0.69 0.74 0.79 1" />
+                  <geom type="mesh" mesh="left_wrist_pitch_link" pos="-0.041013000000000001 0 -0.001" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+                  <body name="left_wrist_yaw_link" pos="0.02827 -0.031045 -0.0016247" quat="1 0 0 0">
+                    <inertial mass="0.19722487" pos="0.027445480000000001 -8.7600000000000008e-06 0.0023640599999999999" fullinertia="0.00021241000000000001 0.00025740000000000002 0.00016801000000000001 -5.9999999999999995e-08 7.1899999999999998e-06 1.9999999999999999e-07" />
+                    <geom name="left_wrist_yaw_link_collision" type="box" pos="0.013235112652182579 -1.3991259038448334e-05 2.3007392883300781e-05" size="0.044588306918740273 0.029614160768687725 0.038465224206447601" group="3" rgba="0.69 0.74 0.79 1" />
+                    <geom type="mesh" mesh="left_wrist_yaw_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+                    <body name="left_hand_link" pos="0.057715240000000001 0 -0.00014865000000000001" quat="1 0 0 0">
+                      <inertial mass="0.41885723000000002" pos="0.047317579999999998 -0.0070611800000000002 0.0040330100000000001" fullinertia="0.00032660000000000002 0.00079378000000000001 0.00068092000000000001 9.6310000000000005e-05 -3.8e-06 4.3000000000000002e-05" />
+                      <geom name="left_hand_link_collision" type="box" pos="0.069455014076083899 -0.01773546077311039 0.017752926796674728" size="0.082025064621120691 0.042941058054566383 0.057117383927106857" group="3" rgba="0.69 0.74 0.79 1" />
+                      <geom type="mesh" mesh="left_hand_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_shoulder_pitch_link" pos="0.0030848 -0.11 0.36008000000000001" quat="0.99095911342767096 -0.13416421100518688 0 0">
+        <inertial mass="1.1927000000000001" pos="-0.0027813999999999998 -0.050393 -0.023914000000000001" fullinertia="0.0017478999999999999 0.0014061 0.0010767000000000001 -2.1440000000000001e-05 -1.982e-05 -0.00035139999999999998" />
+        <joint name="right_shoulder_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-2.618 1.833" actuatorfrclimited="true" actuatorfrcrange="-130 130" />
+        <geom name="right_shoulder_pitch_link_collision" type="box" pos="-0.0016229208558797836 -0.050013490073668621 -0.013028567656874657" size="0.052113750949501991 0.050013519771111348 0.066925631836056709" group="3" rgba="0.69 0.74 0.79 1" />
+        <geom type="mesh" mesh="right_shoulder_pitch_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+        <body name="right_shoulder_roll_link" pos="-0.0032074 -0.059937999999999998 -0.039864999999999998" quat="0.99095911342767096 0.13416421100518688 0 0">
+          <inertial mass="1.1098214200000001" pos="-0.00126782 -0.0039981000000000001 -0.066526080000000001" fullinertia="0.0017650999999999999 0.00193757 0.0010644599999999999 -6.2500000000000003e-06 -7.0199999999999997e-06 -2.2920000000000001e-05" />
+          <joint name="right_shoulder_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-2.494 0.517" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+          <geom name="right_shoulder_roll_link_collision" type="box" pos="-0.0010911896824836731 -0.0005425475537776947 -0.029655549675226212" size="0.043076131492853165 0.043544847518205643 0.074556712061166763" group="3" rgba="0.69 0.74 0.79 1" />
+          <geom type="mesh" mesh="right_shoulder_roll_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+          <body name="right_shoulder_yaw_link" pos="-0.0025601 -0.0036752 -0.10421" quat="1 0 0 0">
+            <inertial mass="0.35274186000000002" pos="0.00266059 -0.012345149999999999 -0.059623370000000002" fullinertia="0.00084579999999999996 0.00084389000000000003 0.00034963000000000003 2.6930000000000001e-05 6.6639999999999999e-05 -0.00017029999999999999" />
+            <joint name="right_shoulder_yaw_joint" type="hinge" axis="0 0 1" limited="true" range="-2.618 2.618" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+            <geom name="right_shoulder_yaw_link_collision" type="box" pos="0.0069119501858949661 -0.00099444016814231873 -0.083711241837590933" size="0.04709288664162159 0.040226828306913376 0.081569323781877756" group="3" rgba="0.69 0.74 0.79 1" />
+            <geom type="mesh" mesh="right_shoulder_yaw_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+            <body name="right_elbow_link" pos="0.016655 -0.022110000000000001 -0.12792000000000001" quat="1 0 0 0">
+              <inertial mass="1.7061723" pos="0.050678380000000002 0.02161708 -0.0067233800000000002" fullinertia="0.0012044499999999999 0.0052174400000000003 0.0051393300000000001 2.7370000000000001e-05 0.00058525000000000005 -9.6500000000000008e-06" />
+              <joint name="right_elbow_joint" type="hinge" axis="0 1 0" limited="true" range="-0.986 3.071" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+              <geom name="right_elbow_link_collision" type="box" pos="0.045186500996351242 0.022512750700116158 -0.0057277493178844452" size="0.084131721407175064 0.040225652977824211 0.044630721211433411" group="3" rgba="0.69 0.74 0.79 1" />
+              <geom type="mesh" mesh="right_elbow_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+              <body name="right_wrist_roll_link" pos="0.13119 0.021496999999999999 -0.013769" quat="1 0 0 0">
+                <inertial mass="0.77426501000000003" pos="0.03591366 0.00155865 0.00014187" fullinertia="0.00065477000000000005 0.00063944000000000002 0.00071586000000000002 -1.2310000000000001e-05 5.5000000000000003e-07 2.6199999999999999e-06" />
+                <joint name="right_wrist_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-2.618 2.618" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+                <geom name="right_wrist_roll_link_collision" type="box" pos="0.046456542262603762 -6.6999346017837524e-06 -9.8720192909240723e-08" size="0.046561266830394743 0.040514631196856499 0.036927493289113045" group="3" rgba="0.69 0.74 0.79 1" />
+                <geom type="mesh" mesh="right_wrist_roll_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+                <body name="right_wrist_pitch_link" pos="0.079006999999999994 -0.031144000000000002 0.00145104" quat="1 0 0 0">
+                  <inertial mass="0.61583659000000002" pos="0.02410006 0.031752320000000001 0.00131986" fullinertia="0.00040172 0.00041849999999999998 0.00041927000000000002 9.6299999999999993e-06 3.9999999999999998e-06 9.4e-07" />
+                  <joint name="right_wrist_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-0.576 0.576" actuatorfrclimited="true" actuatorfrcrange="-10 10" />
+                  <geom name="right_wrist_pitch_link_collision" type="box" pos="0.06219599861651659 0.031019771471619606 -0.00052489340305328369" size="0.03617278765887022 0.035063533112406731 0.031463079154491425" group="3" rgba="0.69 0.74 0.79 1" />
+                  <geom type="mesh" mesh="right_wrist_pitch_link" pos="-0.041013000000000001 0 -0.001" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+                  <body name="right_wrist_yaw_link" pos="0.02827 0.031045 -0.0016247" quat="1 0 0 0">
+                    <inertial mass="0.19722487" pos="0.027445480000000001 -8.7600000000000008e-06 0.0023640599999999999" fullinertia="0.00021241000000000001 0.00025742000000000001 0.00016802000000000001 5.9999999999999995e-08 7.2099999999999996e-06 -1.9000000000000001e-07" />
+                    <joint name="right_wrist_yaw_joint" type="hinge" axis="0 0 1" limited="true" range="-1.22 1.22" actuatorfrclimited="true" actuatorfrcrange="-10 10" />
+                    <geom name="right_wrist_yaw_link_collision" type="box" pos="0.0099473148584365845 1.7764046788215637e-05 0.00018884614109992981" size="0.044585362076759338 0.0296141617000103 0.038465224206447601" group="3" rgba="0.69 0.74 0.79 1" />
+                    <geom type="mesh" mesh="right_wrist_yaw_link" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.69 0.74 0.79 1" />
+                    <site name="tcp" size="0.0015" rgba="0.1 0.8 0.8 1" />
+                    <geom name="wrist_seal" type="mesh" mesh="wrist_seal" pos="0.054532676935195923 0 -0.00017221000000000001" group="1" contype="0" conaffinity="0" rgba="0.16 0.51 0.32 1" />
+                    <body name="r_wrist" pos="0.060529362875968218 0 -0.00017221000000000001" quat="0.70710678118654768 0 -0.70710678118654746 0">
+                      <inertial mass="0.61880000000000013" pos="0.004902044948004558 -0.0018709392168834165 -0.071621531912539518" fullinertia="0.0012918669141929043 0.0019345711266335209 0.00075944902805294618 -0.00010044802150186565 -0.00017824604438858402 -0.00011856980820782942" />
+                      <geom name="r_wrist_collision" type="box" pos="-0.0052440296858549118 -0.0004384191706776619 -0.037495037307962775" size="0.038614487275481224 0.018061489798128605 0.04349172324873507" group="3" rgba="0.12 0.14 0.17 1" />
+                      <geom type="mesh" mesh="r_wrist" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.12 0.14 0.17 1" />
+                      <body name="r_thumb_proximal" pos="0.017734422541207599 0.0084376851064406604 -0.015892193221956102" quat="-0.61767419022405168 0.065263382882951235 0.73022075428610522 -0.28459960575441245">
+                        <geom name="r_thumb_proximal_collision" type="box" pos="-1.1641532182693481e-08 -0.00094200624153017998 -0.0079559653531759977" size="0.0080000120215117931 0.0095784994773566723 0.014955713646486402" group="3" rgba="0.64 0.66 0.69 1" />
+                        <geom type="mesh" mesh="r_thumb_proximal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                        <body name="r_thumb_proximal_abd" pos="0.00024787788036476099 -0.00053658260666272805 -0.0147535410912521" quat="0.93471093200828048 0.091929774445949408 0.34251770045289709 -0.023366964522329395">
+                          <geom name="r_thumb_proximal_abd_collision" type="box" pos="-5.7979952543973923e-05 -2.1350104361772537e-05 -0.016547359060496092" size="0.010501606855541468 0.010182267520576715 0.023547359276562929" group="3" rgba="0.64 0.66 0.69 1" />
+                          <geom type="mesh" mesh="r_thumb_proximal_abd" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                          <body name="r_thumb_middle" pos="-4.2009104336743201e-05 -2.67626611737126e-05 -0.0324956422128884" quat="0.95913609965418345 -0.012205970159077135 0.041876786488491607 0.27956267881466773">
+                            <geom name="r_thumb_middle_collision" type="box" pos="4.9999915063381195e-05 0 -0.017499682027846575" size="0.008934379555284977 0.008999999612569809 0.024435985367745161" group="3" rgba="0.64 0.66 0.69 1" />
+                            <geom type="mesh" mesh="r_thumb_middle" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                            <body name="r_thumb_distal" pos="5.0000000007599501e-05 0 -0.035000000000000003" quat="1 0 0 0">
+                              <geom name="r_thumb_distal_collision" type="box" pos="3.3574178814888e-07 -0.00075032981112599373 -0.011564116925001144" size="0.0084308204241096973 0.0077324141748249531 0.018555622547864914" group="3" rgba="0.64 0.66 0.69 1" />
+                              <geom type="mesh" mesh="r_thumb_distal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                              <body name="r_thumb_tip" pos="0.00044188568305791903 -0.00147203036358468 -0.029867173530018401" quat="0.99969882512104857 -0.024540966802372818 0 0" />
+                              <body name="r_thumb_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                <geom name="r_thumb_tip_sensor_frame_collision" type="box" pos="5.6624412536621094e-07 0.0018172126729041338 -0.017434475477784872" size="0.0098862964659929276 0.0096214411314576864 0.012781205121427774" group="3" rgba="0.12 0.14 0.17 1" />
+                                <geom type="mesh" mesh="r_thumb_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.12 0.14 0.17 1" />
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                      <body name="r_index_finger_proximal" pos="0.024917912684049501 -0.00302554494862312 -0.069205049811517705" quat="0.99501198099666488 -0.017175795519183239 -0.08551199833745339 0.048413302528449539">
+                        <geom name="r_index_finger_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="3" rgba="0.64 0.66 0.69 1" />
+                        <geom type="mesh" mesh="r_index_finger_proximal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                        <body name="r_index_finger_proximal_abd" pos="0 -0.00120000000279585 -0.014499999977032401" quat="1 0 0 0">
+                          <geom name="r_index_finger_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.018799999263137579" size="0.0075000000651925802 0.0074999998323619366 0.025799999479204416" group="3" rgba="0.64 0.66 0.69 1" />
+                          <geom type="mesh" mesh="r_index_finger_proximal_abd" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                          <body name="r_index_finger_middle" pos="0 0 -0.037600000022429199" quat="1 0 0 0">
+                            <geom name="r_index_finger_middle_collision" type="box" pos="0 0 -0.014721566345542669" size="0.0080000003799796104 0.0074999998323619366 0.021721566561609507" group="3" rgba="0.64 0.66 0.69 1" />
+                            <geom type="mesh" mesh="r_index_finger_middle" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                            <body name="r_index_finger_distal" pos="0 0 -0.029499999999999998" quat="1 0 0 0">
+                              <geom name="r_index_finger_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00045710406266152859 -0.0095198235940188169" size="0.0079999999143183231 0.0074569995049387217 0.01651971903629601" group="3" rgba="0.64 0.66 0.69 1" />
+                              <geom type="mesh" mesh="r_index_finger_distal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                              <body name="r_index_finger_tip" pos="-3.3536590039628903e-05 0.00013760069173240899 -0.024594606766838702" quat="0.99999600522100984 0.0028265777933934215 0 0" />
+                              <body name="r_index_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                <geom name="r_index_finger_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.0012751820031553507 -0.015413288725540042" size="0.0078956396318972111 0.0081405516248196363 0.010354505153372884" group="3" rgba="0.12 0.14 0.17 1" />
+                                <geom type="mesh" mesh="r_index_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.12 0.14 0.17 1" />
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                      <body name="r_middle_finger_proximal" pos="0.0033481550157600198 -0.0080030476877903708 -0.073846919495491506" quat="0.99979910421541707 -0.016947153921683961 -0.010688590813038242 -0.00054700131223731064">
+                        <geom name="r_middle_finger_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="3" rgba="0.64 0.66 0.69 1" />
+                        <geom type="mesh" mesh="r_middle_finger_proximal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                        <body name="r_middle_finger_proximal_abd" pos="0 -0.00120000000279585 -0.014499999977032401" quat="1 0 0 0">
+                          <geom name="r_middle_finger_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.018799999263137579" size="0.0075000000651925802 0.0074999998323619366 0.025799999479204416" group="3" rgba="0.64 0.66 0.69 1" />
+                          <geom type="mesh" mesh="r_middle_finger_proximal_abd" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                          <body name="r_middle_finger_middle" pos="0 0 -0.037600000022429102" quat="1 0 0 0">
+                            <geom name="r_middle_finger_middle_collision" type="box" pos="0 0 -0.014721566345542669" size="0.0080000003799796104 0.0074999998323619366 0.021721566561609507" group="3" rgba="0.64 0.66 0.69 1" />
+                            <geom type="mesh" mesh="r_middle_finger_middle" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                            <body name="r_middle_finger_distal" pos="0 0 -0.029500000000000099" quat="1 0 0 0">
+                              <geom name="r_middle_finger_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00045710406266152859 -0.0095198235940188169" size="0.0079999999143183231 0.0074569995049387217 0.01651971903629601" group="3" rgba="0.64 0.66 0.69 1" />
+                              <geom type="mesh" mesh="r_middle_finger_distal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                              <body name="r_middle_finger_tip" pos="-3.3536590039587297e-05 0.00013760069173251999 -0.024594606766838799" quat="0.99999600522100984 0.0028265777933932815 0 0" />
+                              <body name="r_middle_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                <geom name="r_middle_finger_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.0012751820031553507 -0.015413288725540042" size="0.0078956396318972111 0.0081405516248196363 0.010354505153372884" group="3" rgba="0.12 0.14 0.17 1" />
+                                <geom type="mesh" mesh="r_middle_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.12 0.14 0.17 1" />
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                      <body name="r_ring_finger_proximal" pos="-0.017612921851220299 -0.0052926258865646503 -0.066007006850024003" quat="0.99791703042756519 -0.0053408164650016535 0.054824130746065458 -0.033576639945882121">
+                        <geom name="r_ring_finger_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="3" rgba="0.64 0.66 0.69 1" />
+                        <geom type="mesh" mesh="r_ring_finger_proximal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                        <body name="r_ring_finger_proximal_abd" pos="0 -0.00120000000279585 -0.014499999977032401" quat="1 0 0 0">
+                          <geom name="r_ring_finger_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.018799999263137579" size="0.0075000000651925802 0.0074999998323619366 0.025799999479204416" group="3" rgba="0.64 0.66 0.69 1" />
+                          <geom type="mesh" mesh="r_ring_finger_proximal_abd" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                          <body name="r_ring_finger_middle" pos="0 0 -0.037600000022429199" quat="1 0 0 0">
+                            <geom name="r_ring_finger_middle_collision" type="box" pos="0 0 -0.014721566345542669" size="0.0080000003799796104 0.0074999998323619366 0.021721566561609507" group="3" rgba="0.64 0.66 0.69 1" />
+                            <geom type="mesh" mesh="r_ring_finger_middle" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                            <body name="r_ring_finger_distal" pos="0 0 -0.029499999999999998" quat="1 0 0 0">
+                              <geom name="r_ring_finger_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00045710406266152859 -0.0095198235940188169" size="0.0079999999143183231 0.0074569995049387217 0.01651971903629601" group="3" rgba="0.64 0.66 0.69 1" />
+                              <geom type="mesh" mesh="r_ring_finger_distal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                              <body name="r_ring_finger_tip" pos="-3.3536590039635903e-05 0.00013760069173213201 -0.024594606766838899" quat="0.99999600522100984 0.0028265777933933213 0 0" />
+                              <body name="r_ring_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                <geom name="r_ring_finger_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.0012751820031553507 -0.015413288725540042" size="0.0078956396318972111 0.0081405516248196363 0.010354505153372884" group="3" rgba="0.12 0.14 0.17 1" />
+                                <geom type="mesh" mesh="r_ring_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.12 0.14 0.17 1" />
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                      <body name="r_pinky_proximal" pos="-0.035537928767278799 -0.00043316669351894899 -0.056479539137559001" quat="0.99188350790494251 -0.0052871466236929935 0.10874517330533007 -0.065678307754988924">
+                        <geom name="r_pinky_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="3" rgba="0.64 0.66 0.69 1" />
+                        <geom type="mesh" mesh="r_pinky_proximal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                        <body name="r_pinky_proximal_abd" pos="0 -0.0012000000027951299 -0.014499999982221101" quat="1 0 0 0">
+                          <geom name="r_pinky_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.016799999866634607" size="0.0075000000651925802 0.0074999998323619366 0.023743131663650274" group="3" rgba="0.64 0.66 0.69 1" />
+                          <geom type="mesh" mesh="r_pinky_proximal_abd" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                          <body name="r_pinky_middle" pos="0 0 -0.033600000023895203" quat="1 0 0 0">
+                            <geom name="r_pinky_middle_collision" type="box" pos="0 0 -0.0137500015553087" size="0.0080000003799796104 0.0074999998323619366 0.02075000130571425" group="3" rgba="0.64 0.66 0.69 1" />
+                            <geom type="mesh" mesh="r_pinky_middle" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                            <body name="r_pinky_distal" pos="0 0 -0.027499999969827601" quat="1 0 0 0">
+                              <geom name="r_pinky_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00051838322542607784 -0.0094251411501318216" size="0.0079999999143183231 0.0075169478077441454 0.016423705732449889" group="3" rgba="0.64 0.66 0.69 1" />
+                              <geom type="mesh" mesh="r_pinky_distal" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.64 0.66 0.69 1" />
+                              <body name="r_pinky_tip" pos="-3.35366128460107e-05 -0.00049505777700137299 -0.024590008819878498" quat="0.99994964335542913 -0.010035474744622941 0 0" />
+                              <body name="r_pinky_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                <geom name="r_pinky_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.00086383824236690998 -0.015438203467056155" size="0.0078956396318972111 0.0083465452771633863 0.010209921048954129" group="3" rgba="0.12 0.14 0.17 1" />
+                                <geom type="mesh" mesh="r_pinky_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.12 0.14 0.17 1" />
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                      <body name="r_wrist_imu_frame" pos="-0.0132113599549392 -0.0091580940626170802 -0.030805947740970101" quat="-0.55837947186271608 -0.41085694400924067 0.57462307200815554 -0.43499110574540717" />
+                    </body>
+                    <body name="wrist_clamp" pos="0 0 0" quat="1 0 0 0">
+                      <inertial mass="0.045009402250046092" pos="0.03746648804510333 -4.0268980679381006e-05 8.8988513229443233e-05" fullinertia="7.5395456546158713e-05 5.2255068295239513e-05 2.6636193146633063e-05 -2.1878690606231692e-08 -2.0651460257616047e-07 1.8984855834007272e-10" />
+                      <geom name="wrist_clamp_collision" type="box" pos="0.03548322453466296 -3.1056005555668564e-05 9.1269601885643481e-05" size="0.011650114658116384 0.033171857296534796 0.052420853631667638" group="3" rgba="0.19 0.28 0.34 1" />
+                      <geom type="mesh" mesh="wrist_clamp" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.19 0.28 0.34 1" />
+                    </body>
+                    <body name="marker_holder" pos="0 0 0" quat="1 0 0 0">
+                      <inertial mass="0.013897229578057656" pos="0.03532005850466402 -0.041725245962383375 -0.0094373544567466616" fullinertia="3.789951239736914e-06 4.0518529227317351e-06 1.5220348403318783e-06 -1.9097685685557806e-07 3.0599376585247381e-07 -2.9049321963060553e-07" />
+                      <geom name="marker_holder_collision" type="box" pos="0.02449298113587493 -0.055687020062451506 -0.0098557889432697703" size="0.022504144382968053 0.022502215256263992 0.030086554121202466" group="3" rgba="0.88 0.44 0.13 1" />
+                      <geom type="mesh" mesh="marker_holder" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.88 0.44 0.13 1" />
+                    </body>
+                    <body name="marker_M1" pos="0.044486304837363926 -0.052950639701449156 0.017559258866635362" quat="1 0 0 0">
+                      <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
+                      <geom name="marker_M1_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                    </body>
+                    <body name="marker_M2" pos="0.0044866796116166743 -0.052914839132143177 0.017728669961317684" quat="1 0 0 0">
+                      <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
+                      <geom name="marker_M2_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                    </body>
+                    <body name="marker_M3" pos="0.044253364675475873 -0.052950431214735541 -0.037440247847857225" quat="1 0 0 0">
+                      <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
+                      <geom name="marker_M3_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                    </body>
+                    <body name="marker_M4" pos="0.029226654548022157 -0.082936993985270713 -0.037376718687351346" quat="1 0 0 0">
+                      <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
+                      <geom name="marker_M4_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="right_shoulder_pitch_joint_motor" joint="right_shoulder_pitch_joint" gear="1" ctrllimited="true" ctrlrange="-130 130" forcelimited="true" forcerange="-130 130" />
+    <motor name="right_shoulder_roll_joint_motor" joint="right_shoulder_roll_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_shoulder_yaw_joint_motor" joint="right_shoulder_yaw_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_elbow_joint_motor" joint="right_elbow_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_wrist_roll_joint_motor" joint="right_wrist_roll_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_wrist_pitch_joint_motor" joint="right_wrist_pitch_joint" gear="1" ctrllimited="true" ctrlrange="-10 10" forcelimited="true" forcerange="-10 10" />
+    <motor name="right_wrist_yaw_joint_motor" joint="right_wrist_yaw_joint" gear="1" ctrllimited="true" ctrlrange="-10 10" forcelimited="true" forcerange="-10 10" />
+  </actuator>
+  <visual>
+    <global offwidth="1920" offheight="1080" />
+  </visual>
+</mujoco>

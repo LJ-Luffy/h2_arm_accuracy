@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 
-from _analysis_cli import metadata, parser, run, samples, save_metadata
+from tools.analysis_cli import metadata, parser, run, samples, save_metadata
 from h2_accuracy.calibration import calibrate, save_calibration
 from h2_accuracy.kinematics import ArmModel, DEFAULT_URDF, read_offset
 

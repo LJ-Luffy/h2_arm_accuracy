@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Watch the closed-loop arm interactively, or render a headless MP4/PNG."""
+"""打开 MuJoCo 窗口看闭环动作，也可离屏录制 MP4 或保存 PNG。"""
 import argparse
 import os
 from pathlib import Path
@@ -14,14 +14,14 @@ def main():
     p.add_argument('--loop',action='store_true')
     p.add_argument('--record',type=Path)
     p.add_argument('--snapshot',type=Path)
-    p.add_argument('--duration',type=float,help='Maximum simulated seconds (also bounds loop recording)')
+    p.add_argument('--duration',type=float,help='播放时长上限，单位为模拟秒')
     p.add_argument('--fps',type=int,default=30)
     p.add_argument('--width',type=int,default=1600)
     p.add_argument('--height',type=int,default=1000)
     p.add_argument('--repeats',type=int,default=20)
     a=p.parse_args()
     if a.record or a.snapshot: os.environ.setdefault('MUJOCO_GL','egl')
-    elif not os.environ.get('DISPLAY'): p.error('Interactive mode needs DISPLAY; use --snapshot or --record for headless rendering')
+    elif not os.environ.get('DISPLAY'): p.error('弹窗需要 DISPLAY；离屏时请用 --snapshot 或 --record')
     from h2_sim.viewer import run
     try:run(**vars(a))
     except (ValueError,FileNotFoundError) as e:p.error(str(e))

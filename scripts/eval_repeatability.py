@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-from _analysis_cli import metadata, parser, run, samples, save_metadata
+from tools.analysis_cli import metadata, parser, run, samples, save_metadata
 from h2_accuracy.repeatability import save_repeatability
 
 

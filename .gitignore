@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 .venv/
 *.mcap
 *.bag
@@ -12,11 +13,7 @@ data/raw/*
 data/processed/*
 data/results/*
 !data/**/.gitkeep
-assets/bracket_cad/generated/
-# Reproducibly fetched simulation assets; small source snapshots remain tracked.
-assets/wuji_hand2/cache/
-assets/wuji_hand2/vendor/
-assets/h2_official/meshes/
-sim/generated/
-assets/h2_wuji2/generated/
+/models/wuji_hand2/cache/
+/models/wuji_hand2/vendor/
+/models/h2/meshes/
 MUJOCO_LOG.TXT

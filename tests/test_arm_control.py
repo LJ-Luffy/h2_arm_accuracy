@@ -10,9 +10,9 @@ from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from h2_accuracy.kinematics import ArmModel, read_offset
+from h2_accuracy.kinematics import ArmModel
 from h2_control.model import ArmKinematics, MODEL, TAU_MAX
-from h2_control.geometry import SafetyGeometry, box_gap, ray_box
+from h2_control.geometry import SafetyGeometry, box_gap, load_optics, ray_box
 from h2_control.ik import solve_ik
 from h2_control.trajectory import MinimumJerk, plan_approach
 from h2_control.controller import PrecisionController, load_config
@@ -26,15 +26,11 @@ class ModelTests(unittest.TestCase):
         cls.arm = ArmKinematics()
         cls.reference = ArmModel(MODEL)
 
-    def test_fk_all_tcp_choices(self):
-        for link in ("right_wrist_yaw_link", "wuji_right_palm", "r_mount"):
-            model = ArmKinematics(tcp_link=link)
-            for q in np.random.default_rng(4).uniform(
-                model.lower + 0.3, model.upper - 0.3, (4, 7)
-            ):
-                np.testing.assert_allclose(
-                    model.fk(q), self.reference.fk(q, link), atol=2e-15
-                )
+    def test_fk_uses_h2_wrist(self):
+        for q in np.random.default_rng(4).uniform(self.arm.lower + .3, self.arm.upper - .3, (4, 7)):
+            np.testing.assert_allclose(self.arm.fk(q), self.reference.fk(q, "right_wrist_yaw_link"), atol=2e-15)
+        with self.assertRaises(ValueError):
+            ArmKinematics(tcp_link="r_wrist")
 
     def test_gravity_exact_static_rnea(self):
         for q in np.random.default_rng(1).uniform(
@@ -150,19 +146,14 @@ class PlanningTests(unittest.TestCase):
             validate_path(bad, self.arm, self.geo)
 
     def test_point_geometric_and_camera_constraints(self):
-        import yaml
-
-        optical = yaml.safe_load((ROOT / "config/cameras_sim.yaml").read_text())
-        _, T = read_offset(ROOT / "config/tcp_marker_offset_wuji2.yaml")
+        offset, cameras, markers = load_optics()
         for p in sum((self.points[k] for k in ("rp", "calib", "ap")), []):
             q = np.array(p["q_target_rad"])
-            self.assertGreaterEqual(self.arm.quality(q)["limit_margin_deg"], 15)
+            self.assertGreaterEqual(self.arm.limit_margin_deg(q), 15)
             self.assertGreater(self.geo.clearance(q), 0.025)
-            visible = self.geo.camera_visibility(
-                q, T, optical["cameras"], optical["markers_m"]
-            )
-            self.assertGreaterEqual(visible.sum(axis=0).min(), 2)
-            self.assertGreaterEqual(visible.sum(axis=1).min(), 3)
+            visible = self.geo.camera_visibility(q, offset, cameras, markers)
+            np.testing.assert_array_equal(visible, np.ones((4, 4), dtype=bool))
+            self.assertEqual(visible.sum(axis=1).tolist(), p["visible_markers_per_camera"])
 
     def test_calibration_geometry_and_orientation_excitation(self):
         points = self.points["calib"]

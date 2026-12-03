@@ -10,8 +10,8 @@ from scipy.spatial.transform import Rotation
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MODEL = ROOT / 'config/h2_right_arm_kinematics.yaml'
-DEFAULT_URDF = ROOT / 'assets/h2_official/H2.urdf'
+DEFAULT_MODEL = ROOT / 'models/h2/kinematics.yaml'
+DEFAULT_URDF = ROOT / 'models/h2/H2.urdf'
 BASE = 'torso_link'
 HAND = 'right_hand_link'
 WRIST = 'right_wrist_yaw_link'
@@ -49,10 +49,8 @@ def urdf_chain(path, base=BASE, tip=None):
     if tip is None:
         mounts = [link for link, joint in by_child.items()
                   if joint.get('type') == 'fixed' and joint.find('parent').get('link') == WRIST]
-        if HAND in mounts:
-            tip = HAND
-        elif 'r_mount' in mounts and by_child['r_mount'].get('name') == 'h2_wuji_mount_joint':
-            tip = 'r_mount'  # Wuji hand remains the mount when rigid CAD payloads are siblings.
+        if HAND in mounts or 'r_wrist' in mounts or 'r_mount' in mounts:
+            tip = WRIST
         elif len(mounts) == 1:
             tip = mounts[0]  # H2 Plus mounts its palm as right_hand_C_MC.
         elif not mounts:
@@ -92,11 +90,11 @@ def _pose(xyz, rot):
 class ArmModel:
     """Right arm only, measured q in radians, parent-frame xyz in metres."""
 
-    def __init__(self, path=None):
+    def __init__(self, path=None, *, tcp_link=None):
         self.path = Path(path or DEFAULT_URDF)
         self._urdf_tree = None
         if self.path.suffix.lower() == '.urdf':
-            self.joints = urdf_chain(self.path)
+            self.joints = urdf_chain(self.path, tip=tcp_link)
             from .urdf_dynamics import URDFTree
             self._urdf_tree = URDFTree(self.path)
         else:
@@ -136,8 +134,11 @@ class ArmModel:
         if parent != WRIST and (last['type'] != 'fixed' or last['parent'] != WRIST):
             raise ValueError(f'Expected {WRIST} or its fixed hand mount as the tip')
         self.tip_link = parent
-        if self.path.suffix.lower() != '.urdf' and config.get('tcp_link', parent) != parent:
-            raise ValueError('Model tcp_link does not match the last joint child')
+        if self._urdf_tree is None:
+            if config.get('tcp_link', parent) != parent:
+                raise ValueError('Model tcp_link does not match the last joint child')
+            if tcp_link is not None and tcp_link != parent:
+                raise ValueError('Select a URDF to export a different TCP link')
 
     @property
     def tcp_links(self):
@@ -277,8 +278,8 @@ def resolve_offset(spec, model=None):
     link = spec.get('tcp_link')
     if not isinstance(link, str) or not link.strip():
         raise ValueError('tcp_link must name a link in the selected URDF')
-    if model is not None and link not in model.tcp_links:
-        raise ValueError(f'tcp_link must be {WRIST} or {model.tip_link} in {model.path}')
+    if model is not None and (link not in (WRIST, HAND, model.tip_link) or link not in model.tcp_links):
+        raise ValueError(f'tcp_link must be {WRIST} or a legacy hand frame in {model.path}')
     # Exactly one source avoids silently using a stale direct result over a CAD edit.
     if spec.get('T_tcp_rb') is not None:
         if any(spec.get(key) is not None for key in ('T_tcp_cad', 'T_cad_rb', 'markers')):

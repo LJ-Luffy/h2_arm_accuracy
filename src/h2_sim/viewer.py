@@ -13,7 +13,22 @@ import mujoco
 from h2_control.controller import PrecisionController, load_config
 from h2_control.experiment import read_waypoints, schedule, planned_path
 from h2_control.model import ArmKinematics, ROOT
-from h2_sim.runtime import ArmSimulation, ArmSDKCommand
+from h2_sim.runtime import ArmSimulation, ArmSDKCommand, VISUAL_SCENE
+
+
+def close_window(viewer):
+    viewer.close()
+    # close() requests an exit. Let the native thread release its model and
+    # GL context before Python shuts down GLFW.
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        try:
+            if viewer.m is None:
+                return
+        except mujoco.UnexpectedError:
+            return
+        time.sleep(.01)
+    raise RuntimeError('MuJoCo 窗口关闭超时')
 
 
 def plan_visits(points, stage, repeats):
@@ -25,16 +40,16 @@ def plan_visits(points, stage, repeats):
 
 class Playback:
     def __init__(self, stage='demo', repeats=20):
-        source=ROOT/'sim/generated/h2_right_arm_wuji2.xml'
-        if not source.exists():
-            raise FileNotFoundError('Run .venv/bin/python scripts/parse_bracket_cad.py and scripts/build_h2_wuji2_model.py --meshes first')
-        self.plant=ArmSimulation(source, ROOT/'config/sim_realistic.yaml')
+        for mesh in ('models/h2/meshes/torso_link.stl', 'models/wuji_hand2/vendor/meshes/right/r_wrist.STL'):
+            if not (ROOT / mesh).is_file():
+                raise FileNotFoundError('缺少官方网格，请运行 python3 scripts/tools/fetch_wuji_hand2.py')
+        self.plant=ArmSimulation(VISUAL_SCENE, profile='perturbed')
         self.points=read_waypoints();self.arm=ArmKinematics();self.cfg=load_config()
         self.visits=plan_visits(self.points,stage,repeats)
-        self.controller=PrecisionController('adaptive_precision',self.cfg,self.arm)
+        self.controller=PrecisionController(self.cfg['mode'],self.cfg,self.arm)
         self.plant.reset(self.points['initial_q_rad'])
         self.trace=deque(maxlen=450);self.index=-1;self.tick=0;self.elapsed=0.;self.finished=False
-        self.period=1/self.plant.config['control_hz']
+        self.period=1/self.cfg['control_hz']
         self.control_ticks=round(self.period/self.plant.model.opt.timestep)
         if not np.isclose(self.control_ticks*self.plant.model.opt.timestep,self.period): raise ValueError('Invalid control period')
         self._next()
@@ -44,7 +59,7 @@ class Playback:
         if self.index==len(self.visits): self.finished=True;return
         stage,row,trial=self.visits[self.index]
         self.stage,self.row,self.trial=stage,row,trial
-        # Reset at phase boundaries exactly as the numerical benchmark does.
+        # Match phase resets in the experiment runner.
         if self.index and stage!=self.visits[self.index-1][0]:
             self.plant.reset(self.points['initial_q_rad']);self.controller.reset();self.tick=0;self.trace.clear()
         self.goal=np.array(row['q_target_rad']);self.target=self.arm.fk(self.goal)[:3,3]
@@ -119,9 +134,11 @@ def run(*,stage='demo',speed=1.,loop=False,record=None,snapshot=None,duration=No
                 writer=stack.enter_context(imageio.get_writer(str(record),fps=fps,codec='libx264',quality=8,macro_block_size=1))
         else:
             from mujoco import viewer as mjviewer
-            viewer=stack.enter_context(mjviewer.launch_passive(playback.plant.model,playback.plant.data))
-            viewer.cam.lookat[:]=cam.lookat;viewer.cam.distance=cam.distance;viewer.cam.azimuth=cam.azimuth;viewer.cam.elevation=cam.elevation
-            viewer.opt.geomgroup[3]=0
+            viewer=mjviewer.launch_passive(playback.plant.model,playback.plant.data)
+            stack.callback(close_window, viewer)
+            with viewer.lock():
+                viewer.cam.lookat[:]=cam.lookat;viewer.cam.distance=cam.distance;viewer.cam.azimuth=cam.azimuth;viewer.cam.elevation=cam.elevation
+                viewer.opt.geomgroup[3]=0
         simulation_time=0.
         while True:
             if not offscreen and not viewer.is_running(): break
@@ -134,11 +151,11 @@ def run(*,stage='demo',speed=1.,loop=False,record=None,snapshot=None,duration=No
             if duration is not None: target_time=min(target_time,duration)
             step=target_time-simulation_time
             before=playback.elapsed;playback.advance(step);simulation_time+=playback.elapsed-before
-            if offscreen:
+            if record:
                 renderer.update_scene(playback.plant.data,camera=cam,scene_option=opt);decorate(renderer.scene,playback)
                 frame=renderer.render();final_frame=frame
-                if record: writer.append_data(frame)
-            else:
+                writer.append_data(frame)
+            elif not offscreen:
                 with viewer.lock():
                     viewer.user_scn.ngeom=0;decorate(viewer.user_scn,playback)
                 viewer.sync()
@@ -147,8 +164,12 @@ def run(*,stage='demo',speed=1.,loop=False,record=None,snapshot=None,duration=No
             frames+=1
             if simulation_time-last_print>=1:
                 print(playback.status(),flush=True);last_print=simulation_time
-        if snapshot and final_frame is not None:
+        if snapshot:
             from PIL import Image
+            if final_frame is None:
+                renderer.update_scene(playback.plant.data,camera=cam,scene_option=opt)
+                decorate(renderer.scene,playback)
+                final_frame=renderer.render()
             Path(snapshot).parent.mkdir(parents=True,exist_ok=True);Image.fromarray(final_frame).save(snapshot)
     report=dict(stage=stage,frames=frames,simulation_seconds=simulation_time,wall_seconds=time.perf_counter()-started,
         tcp_error_mm=playback.error_mm,mujoco_warnings=[int(w.number) for w in playback.plant.data.warning],

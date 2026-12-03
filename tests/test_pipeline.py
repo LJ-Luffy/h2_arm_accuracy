@@ -22,8 +22,8 @@ from h2_accuracy.kinematics import ArmModel, pose_fields, resolve_offset
 from h2_accuracy.stl_utils import stl_stats
 from h2_accuracy.calibration import fit_transform
 
-OFFICIAL_URDF = ROOT / "assets/h2_official/H2.urdf"
-MODEL = ROOT / "config/h2_right_arm_kinematics.yaml"
+OFFICIAL_URDF = ROOT / "models/h2/H2.urdf"
+MODEL = ROOT / "models/h2/kinematics.yaml"
 
 
 def run_script(name, *args, expect_error=False):
@@ -56,14 +56,14 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(len(official.joints), len(frozen.joints))
         for joint, recorded in zip(official.joints, frozen.joints):
             self.assertEqual(joint, {key: recorded[key] for key in joint})
-        np.testing.assert_allclose(official.fk(np.zeros(7))[:3, 3],
+        np.testing.assert_allclose(official.fk(np.zeros(7), "right_hand_link")[:3, 3],
                                    [.31068055, -.18276763, .09134294], atol=1e-8)
-        ref = official.fk(q)
+        ref = official.fk(q, "right_hand_link")
         np.testing.assert_allclose(ref[:3, 3], [.39446595, -.34561470, .02573218], atol=1e-8)
         expected_rot = Rotation.from_quat([-.53003193, .31252858, -.23078721, .75374353])
         np.testing.assert_allclose(ref[:3, :3], expected_rot.as_matrix(), atol=3e-8)
-        np.testing.assert_allclose(frozen.fk(q), ref, atol=1e-12)
-        wrist = official.fk(q, "right_wrist_yaw_link")
+        wrist = official.fk(q)
+        np.testing.assert_allclose(frozen.fk(q), wrist, atol=1e-12)
         fixed = np.linalg.inv(wrist) @ ref
         np.testing.assert_allclose(fixed[:3, 3], [.05824125, 0, -.00017221], atol=1e-10)
 
@@ -85,7 +85,7 @@ class ModelTests(unittest.TestCase):
             q[5] = .5
             delta_mm = np.linalg.norm(old.fk(q)[:3, 3] - official.fk(q)[:3, 3]) * 1000
             self.assertAlmostEqual(delta_mm, 20.30, places=2)
-            report = run_script("inspect_h2_model", "--compare", identical_path, old_path)
+            report = run_script("inspect_model", "--compare", identical_path, old_path)
             self.assertIn(identical_path.name, report)
             self.assertIn(old_path.name, report)
             self.assertIn("right_wrist_pitch_joint.xyz", report)
@@ -104,10 +104,10 @@ class ModelTests(unittest.TestCase):
             tree.find("./link[@name='right_hand_link']").set("name", "right_hand_C_MC")
             tree.write(path)
             exported = Path(tmp) / "dexterous-hand.yaml"
-            run_script("inspect_h2_model", "--urdf", path, "--write-config", exported)
+            run_script("inspect_model", "--urdf", path, "--write-config", exported)
             self.assertEqual(yaml.safe_load(exported.read_text())["tcp_link"], "right_hand_C_MC")
             q = [-.63, -.41, .36, 1.2, -.27, .37, -.53]
-            expected = ArmModel(OFFICIAL_URDF).fk(q)
+            expected = ArmModel(OFFICIAL_URDF).fk(q, "right_hand_link")
             expected[:3, :3] = expected[:3, :3] @ Rotation.from_euler("xyz", [1.57, 0, 1.57]).as_matrix()
             for source in (path, exported):
                 model = ArmModel(source)
@@ -120,12 +120,12 @@ class ModelTests(unittest.TestCase):
             path.parent.mkdir()
             path.write_bytes(OFFICIAL_URDF.read_bytes())
             exported = Path(tmp) / "parsed.yaml"
-            output = run_script("inspect_h2_model", "--urdf", path, "--write-config", exported)
+            output = run_script("inspect_model", "--urdf", path, "--write-config", exported)
             self.assertIn("--mesh-dir", output)
             np.testing.assert_allclose(ArmModel(exported).fk(np.zeros(7)),
                                        ArmModel(path).fk(np.zeros(7)))
             missing = Path(tmp) / "absent-mesh-dir"
-            error = run_script("inspect_h2_model", "--urdf", path, "--mesh-dir", missing,
+            error = run_script("inspect_model", "--urdf", path, "--mesh-dir", missing,
                                expect_error=True)
             self.assertIn(str(missing), error)
             self.assertNotIn("Traceback", error)
@@ -144,8 +144,8 @@ class ModelTests(unittest.TestCase):
                                                "vertex 1 4 2\nvertex 3 4 2\nvertex 1 8 2\n"
                                                "endloop\nendfacet\nendsolid test\n")
             exported = root / "from-mesh.yaml"
-            run_script("inspect_h2_model", "--urdf", path, "--write-config", exported)
-            geom = yaml.safe_load(exported.read_text())["visual_meshes"]["right_hand_link"]
+            run_script("inspect_model", "--urdf", path, "--write-config", exported)
+            geom = yaml.safe_load(exported.read_text())["visual_meshes"]["right_wrist_yaw_link"]
             self.assertEqual(geom["triangles"], 1)
             np.testing.assert_allclose(geom["size"], [2., 4., 0.])
 
@@ -236,7 +236,7 @@ class ModelTests(unittest.TestCase):
         np.testing.assert_allclose(result, mount @ cad_rb, atol=1e-11)
         self.assertLess(report["max_m"], 1e-12)
         with self.assertRaises(ValueError):
-            resolve_offset(yaml.safe_load((ROOT / "config/tcp_marker_offset.yaml").read_text()))
+            resolve_offset({"tcp_link": "right_wrist_yaw_link", "T_tcp_rb": {"xyz_m": [None]*3, "quat_xyzw": [0, 0, 0, 1]}})
 
     def test_noiseless_position_only_fit(self):
         rng = np.random.default_rng(761)
@@ -259,7 +259,7 @@ class PipelineTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory(prefix="h2_accuracy_")
         cls.addClassCleanup(cls.temp.cleanup)
         cls.data = Path(cls.temp.name)
-        run_script("generate_demo_data", "--out", cls.data)
+        run_script("tools/generate_demo_data", "--out", cls.data)
         cls.truth = json.loads((cls.data / "truth.json").read_text())
 
     def stage_args(self, stage):
@@ -275,7 +275,7 @@ class PipelineTests(unittest.TestCase):
         self.assertGreater(min(width, height), 250)
 
     def test_all_three_cli_stages(self):
-        run_script("inspect_h2_model")
+        run_script("inspect_model")
         run_script("eval_repeatability", *self.stage_args("rp"))
         results = self.data / "rp/results"
         summary = rows(results / "rp_summary.csv")

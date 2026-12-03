@@ -1,19 +1,36 @@
-# Nominal reference: all unknown hardware effects disabled, never claimed measured.
-# q/dq/kp/kd/tau map to motor_cmd[22:29]; no DDS or real-robot communication.
-timestep_s: 0.001
-command_delay_s: 0.0  # nonnegative integer multiple of timestep_s
-joint_damping: [0, 0, 0, 0, 0, 0, 0]  # N m s/rad
-armature: [0, 0, 0, 0, 0, 0, 0]  # reflected kg m^2
-coulomb_static: [0, 0, 0, 0, 0, 0, 0]  # solver stiction cap, N m
-coulomb_dynamic: [0, 0, 0, 0, 0, 0, 0]
-friction_solver_impedance: 0.999999  # regularized stiction, small residual creep remains
-stribeck_velocity_rad_s: 0.01  # friction cap tends to dynamic value as speed rises
-encoder_position_std_rad: 0.0
-encoder_velocity_std_rad_s: 0.0
+# 固定胸部、七轴闭环。扰动数值用于仿真复核，实机参数需现场辨识。
+timestep_s: 0.001                  # 物理积分步长，s
+friction_solver_impedance: 0.999999 # 静摩擦约束阻抗
+stribeck_velocity_rad_s: 0.012     # 静摩擦向动摩擦过渡的速度尺度，rad/s
+mocap_hz: 100                      # 动捕和反馈 CSV 采样率，Hz
 seed: 20261203
-# Scales aggregate hand inertia in rigid model; per-body hand inertia in full model.
-hand_mass_scale: 1.0
-hand_inertia_scale: 1.0
-# Example gains for SIMULATION ONLY. Not identified H2 gains.
-kp: [80, 80, 60, 60, 30, 15, 15]
-kd: [8, 8, 6, 6, 3, 1, 1]
+
+nominal:
+  command_delay_s: 0.0
+  joint_damping: 0.0
+  armature: 0.0
+  coulomb_static: 0.0
+  coulomb_dynamic: 0.0
+  encoder_position_std_rad: 0.0
+  encoder_velocity_std_rad_s: 0.0
+  encoder_quantization_rad: 0.0
+  hand_mass_scale: 1.0
+  hand_inertia_scale: 1.0
+  mocap_position_std_m: 0.0
+  mocap_rotation_std_rad: 0.0
+
+perturbed:
+  command_delay_s: 0.003            # 指令延迟，取物理步长的整数倍
+  joint_damping: [0.7, 0.6, 0.35, 0.4, 0.15, 0.07, 0.05] # 黏性阻尼，N·m·s/rad
+  armature: [0.08, 0.06, 0.035, 0.035, 0.012, 0.006, 0.004] # 电机反射惯量，kg·m²
+  coulomb_static: [1.2, 1.0, 0.65, 0.7, 0.3, 0.14, 0.10] # 静摩擦上限，N·m
+  coulomb_dynamic: [0.8, 0.65, 0.4, 0.45, 0.18, 0.08, 0.06] # 动摩擦，N·m
+  encoder_position_std_rad: 0.000008
+  encoder_velocity_std_rad_s: 0.0004
+  encoder_quantization_rad: 0.00002396844981 # 按每转 18 位量化模拟
+  hand_mass_scale: 1.20             # 仅在仿真中增加灵巧手质量与惯量，控制器沿用名义模型
+  hand_inertia_scale: 1.20
+  mocap_position_std_m: 0.00004
+  mocap_rotation_std_rad: 0.00015
+  external_disturbance_nm: [0.12, 0.10, 0.06, 0.08, 0.03, 0.015, 0.01]
+  external_disturbance_hz: 0.07     # 模拟线缆等缓慢变化的扰动力矩

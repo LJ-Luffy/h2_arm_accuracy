@@ -12,8 +12,8 @@ def _triangles(data):
         expected_size = 84 + 50 * n
         if len(data) == expected_size:
             # The byte count also disambiguates binary headers beginning with 'solid'.
-            return np.array([rec[3:12] for rec in struct.iter_unpack('<12fH', data[84:])],
-                            dtype=float).reshape(n, 3, 3)
+            facet = np.dtype([('normal', '<f4', 3), ('vertices', '<f4', (3, 3)), ('attr', '<u2')])
+            return np.frombuffer(data, dtype=facet, offset=84, count=n)['vertices'].astype(float)
     try:
         source = data.decode('ascii')
     except UnicodeDecodeError as exc:
@@ -54,14 +54,19 @@ def _triangles(data):
     return np.asarray(vertices, dtype=float)
 
 
-def stl_stats(path, scale=1.0):
-    """Return axis-aligned ranges, extents and area centroid after applying scale."""
+def stl_triangles(path, scale=1.0):
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError('scale must be a positive unit conversion factor')
     with np.errstate(over='ignore', invalid='ignore'):
         triangles = _triangles(Path(path).read_bytes()) * scale
     if not triangles.size or not np.isfinite(triangles).all():
         raise ValueError('Empty or non-finite STL mesh')
+    return triangles
+
+
+def stl_stats(path, scale=1.0):
+    """Return axis-aligned ranges, extents and area centroid after applying scale."""
+    triangles = stl_triangles(path, scale)
     a, b, c = triangles.transpose(1, 0, 2)
     with np.errstate(over='ignore', invalid='ignore'):
         areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)

@@ -66,9 +66,10 @@ def plan_approach(start, target, config, model=None, consistent=True):
     if consistent:
         # Joint-space direction is invariant across visits, including wrist gears.
         pre = target - vector(config["approach_offset_rad"])
+        margin = np.deg2rad(config.get("soft_margin_deg", 15.0))
         if model is not None and (
-            np.any(pre < model.lower + np.deg2rad(15))
-            or np.any(pre > model.upper - np.deg2rad(15))
+            np.any(pre < model.lower + margin)
+            or np.any(pre > model.upper - margin)
         ):
             raise ValueError("Approach prepoint violates soft limits")
         segments.append(MinimumJerk.plan(start, pre, v, a))

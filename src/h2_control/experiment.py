@@ -18,7 +18,9 @@ from .trajectory import plan_approach
 
 
 def read_waypoints(path=None):
-    data = json.loads(Path(path or ROOT / "config/waypoints_h2_wuji2.json").read_text())
+    data = json.loads(Path(path or ROOT / "config/waypoints.json").read_text())
+    if data.get("base_link", data.get("target_frame", "torso_link")) != "torso_link":
+        raise ValueError("Waypoint base must be torso_link")
     arm = ArmKinematics(tcp_link=data["tcp_link"])
     geo = SafetyGeometry(arm)
     ids = set()
@@ -32,7 +34,7 @@ def read_waypoints(path=None):
             ids.add(row["point_id"])
             q = np.asarray(row["q_target_rad"])
             T = arm.fk(q)
-            if arm.quality(q)["limit_margin_deg"] < 15 - 1e-8:
+            if arm.limit_margin_deg(q) < 15 - 1e-8:
                 raise ValueError("Waypoint soft limit")
             if geo.clearance(q) < 0.015:
                 raise ValueError("Waypoint collision")
@@ -63,7 +65,7 @@ def validate_path(trajectory, model, geo, margin_deg=15.0, clearance=0.015):
         n = max(3, int(np.ceil(np.sum(abs(seg.end - seg.start)) / 0.01)) + 1)
         for alpha in np.linspace(0, 1, n):
             q = seg.start + (seg.end - seg.start) * alpha
-            if model.quality(q)["limit_margin_deg"] < margin_deg - 1e-8:
+            if model.limit_margin_deg(q) < margin_deg - 1e-8:
                 raise ValueError("Path violates soft limit")
             minimum = min(minimum, geo.clearance(q))
         if minimum < clearance + 0.008:
@@ -84,14 +86,17 @@ def planned_path(start, target, cfg, model, consistent=True, validate=False, geo
     return path
 
 
-def preflight(data, cfg, consistent=True):
+def preflight(data, cfg, consistent=True, *, reset_between_stages=True):
     arm = ArmKinematics(tcp_link=data["tcp_link"])
     geo = SafetyGeometry(arm)
     min_gap = float("inf")
+    min_margin = float("inf")
     duration = 0.0
     cache = {}
+    start = np.array(data["initial_q_rad"])
     for stage in ("rp", "calib", "ap"):
-        start = np.array(data["initial_q_rad"])
+        if reset_between_stages:
+            start = np.array(data["initial_q_rad"])
         for row, _ in schedule(data[stage], stage):
             target = np.array(row["q_target_rad"])
             key = (tuple(start), tuple(target))
@@ -100,14 +105,18 @@ def preflight(data, cfg, consistent=True):
                 gap = validate_path(
                     path, arm, geo, cfg["soft_margin_deg"], cfg["clearance_m"]
                 )
-                cache[key] = (path.duration, gap)
-            d, gap = cache[key]
+                margin = min(arm.limit_margin_deg(q) for segment in path.segments
+                             for q in (segment.start, segment.end))
+                cache[key] = (path.duration, gap, margin)
+            d, gap, margin = cache[key]
             duration += d + 3.5
             min_gap = min(min_gap, gap)
+            min_margin = min(min_margin, margin)
             start = target
     return dict(
         unique_paths=len(cache),
         minimum_path_clearance_mm=min_gap * 1000,
+        minimum_path_limit_margin_deg=min_margin,
         estimated_duration_s=duration,
     )
 
@@ -116,7 +125,7 @@ class SimulationBackend:
     def __init__(self, config=None):
         from h2_sim.runtime import ArmSimulation
 
-        self.plant = ArmSimulation(config=config or ROOT / "config/sim_realistic.yaml")
+        self.plant = ArmSimulation(config=config, profile="perturbed")
         self.dt = self.plant.model.opt.timestep
 
     def reset(self, q):
@@ -170,7 +179,7 @@ def run_simulation(
     backend = SimulationBackend(physics)
     plant = backend.plant
     c = plant.config
-    period = 1 / c["control_hz"]
+    period = 1 / cfg["control_hz"]
     control_ticks = int(round(period / backend.dt))
     sample_ticks = int(round(1 / c["mocap_hz"] / backend.dt))
     if (
@@ -178,12 +187,12 @@ def run_simulation(
         or abs(sample_ticks * backend.dt - 1 / c["mocap_hz"]) > 1e-9
     ):
         raise ValueError("Rates must divide physics clock")
-    _, offset = read_offset(ROOT / "config/tcp_marker_offset_wuji2.yaml")
+    _, offset = read_offset(ROOT / "config/mount_and_markers.yaml")
     world = np.eye(4)
     world[:3, :3] = Rotation.from_euler("xyz", [2, -3, 17], degrees=True).as_matrix()
     world[:3, 3] = [1.2, -0.4, 1.0]
     (out / "offset.yaml").write_text(
-        (ROOT / "config/tcp_marker_offset_wuji2.yaml").read_text()
+        (ROOT / "config/mount_and_markers.yaml").read_text()
     )
     (out / "waypoints.json").write_text(
         json.dumps(data, ensure_ascii=False, indent=2) + "\n"
@@ -368,7 +377,7 @@ def evaluate_pipeline(out):
                 "--joints",
                 out / stage / "joints.csv",
                 "--model",
-                ROOT / "assets/h2_wuji2/H2_wuji_hand2_rigid.urdf",
+                ROOT / "models/h2/H2.urdf",
                 "--offset",
                 out / "offset.yaml",
             ]
@@ -397,6 +406,7 @@ def evaluate_pipeline(out):
     summary = dict(
         rp_max_mm=max(float(v["rp_mm"]) for v in rp),
         calib_rmse_mm=cal["rmse_mm"],
+        calib_max_mm=cal["max_error_mm"],
         loocv_rmse_mm=cal["loocv_rmse_mm"],
         ap_max_mm=max(float(v["ap_mm"]) for v in ap),
         ad_max_mm=max(float(v["abs_ad_mm"]) for v in ad),
@@ -405,6 +415,9 @@ def evaluate_pipeline(out):
         settled_before_2_5s=sum(s is not None and s <= 2.5 for s in settles),
         visits=len(visits),
         peak_torque_percent=max(report["peak_fraction"]) * 100,
+        peak_torque_nm=report["peak_nm"],
+        torque_margin_nm=(TAU_MAX - report["peak_nm"]).tolist(),
+        saturated_updates=sum(v["saturated_updates"] for v in report["visits"]),
         steady_peak_to_peak_mm=max(v["steady_peak_to_peak_mm"] for v in visits),
         rp=rp,
         ap=ap,
