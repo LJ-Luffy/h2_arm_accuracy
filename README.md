@@ -27,6 +27,8 @@
    - 动捕相机跟踪的是装在右手上的 **4 球刚体原点（RB / Pivot）**，而不是手掌里的 TCP。
    - `T_tcp_rb` 就是「从右手 TCP 原点指向 4 球刚体原点」的固定位置 + 朝向差。后续拿到连接件 3D 模型后填进配置文件即可由脚本自动算出。
 
+![H2 正面全身图与基坐标系、右手 TCP 位置](docs/images/h2_front_view_base_and_tcp.png)
+
 ![H2 胸部基坐标系与右臂 7 关节示意图](docs/images/h2_base_and_right_arm.png)
 
 ![右手末端 TCP 局部放大与 T_tcp_rb 偏移示意](docs/images/h2_hand_tcp_closeup.png)

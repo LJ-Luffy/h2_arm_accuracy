@@ -6,6 +6,8 @@
 
 ## 一、图解：基坐标系 `torso_link` 与默认 TCP `right_hand_link`
 
+![H2 正面全身图与基坐标系、右手 TCP 位置](images/h2_front_view_base_and_tcp.png)
+
 ![H2 胸部基坐标系与右臂 7 关节示意图](images/h2_base_and_right_arm.png)
 
 1. **基坐标系 `torso_link`（所有测试与目标的基准）**
