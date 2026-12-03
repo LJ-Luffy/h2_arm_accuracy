@@ -121,13 +121,14 @@ class ArmSimulation:
             self.data.qpos[self.qids] = vector(q,'q')
         mujoco.mj_forward(self.model,self.data)
 
-    def observe(self):
+    def observe(self, *, rng=None):
         c,d = self.config,self.data
-        q = d.qpos[self.qids] + self.rng.normal(0,c['encoder_position_std_rad'],7)
+        rng = self.rng if rng is None else rng
+        q = d.qpos[self.qids] + rng.normal(0,c['encoder_position_std_rad'],7)
         step = c['encoder_quantization_rad']
         if step:
             q = np.round(q/step)*step
-        return q, d.qvel[self.dofs] + self.rng.normal(0,c['encoder_velocity_std_rad_s'],7)
+        return q, d.qvel[self.dofs] + rng.normal(0,c['encoder_velocity_std_rad_s'],7)
 
     def step(self, command=None):
         if command is not None:

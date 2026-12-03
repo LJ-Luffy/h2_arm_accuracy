@@ -169,9 +169,49 @@ class WujiOfflineTests(unittest.TestCase):
 @unittest.skipUnless(HAS_MUJOCO,'MuJoCo optional: use .venv/bin/python for physics tests')
 class WujiPhysicsTests(unittest.TestCase):
     def test_random_fk_gravity_com_and_inertia(self):
-        from verify_sim import validate
-        result=validate(20)
-        self.assertLess(max(result['max_errors'].values()), 1e-9)
+        import mujoco
+        from build_models import DEFAULT_CONFIG, bracket_data, integrated, load_config, model_bounds, mujoco_model
+        from h2_accuracy.kinematics import WRIST
+        from h2_control.model import ArmKinematics
+        from h2_sim.runtime import ArmSimulation
+
+        rigid = ArmSimulation()
+        arm = ArmKinematics()
+        assembly = bracket_data()
+        mount = load_config(DEFAULT_CONFIG)
+        source = integrated(mount, assembly=assembly)
+        full_arm = ArmModel(FULL)
+        xml = mujoco_model(source, model_bounds(assembly), assembly, mount)
+        full = mujoco.MjModel.from_xml_string(ET.tostring(xml, encoding='unicode'))
+        data = mujoco.MjData(full)
+        inertia = np.empty((full.nv, full.nv))
+
+        rng = np.random.default_rng(20261203)
+        for sample in range(20):
+            with self.subTest(sample=sample):
+                q = rng.uniform(arm.lower + .1, arm.upper - .1)
+                gravity = Rotation.from_rotvec(rng.uniform(-.4, .4, 3)).apply([0, 0, -9.81])
+                rigid.model.opt.gravity[:] = full.opt.gravity[:] = gravity
+                rigid.reset(q)
+                data.qpos[:7], data.qpos[7:] = q, 0
+                mujoco.mj_forward(full, data)
+                pose = arm.fk(q)
+                np.testing.assert_allclose(pose[:3, :3], data.body(WRIST).xmat.reshape(3, 3), atol=1e-12)
+                np.testing.assert_allclose(pose[:3, 3], data.body(WRIST).xpos, atol=1e-9, rtol=0)
+                mujoco.mj_fullM(full, data, inertia)
+                np.testing.assert_allclose(arm.mass_matrix(q), inertia[:7, :7], atol=1e-9, rtol=0)
+                expected = arm.gravity(q, gravity)
+                np.testing.assert_allclose(expected, rigid.data.qfrc_bias, atol=1e-9, rtol=0)
+                np.testing.assert_allclose(expected, data.qfrc_bias[:7], atol=1e-9, rtol=0)
+                fingers = {}
+                for joint in range(7, full.njnt):
+                    value = np.dot(full.jnt_range[joint], [.31, .69])
+                    data.qpos[full.jnt_qposadr[joint]] = value
+                    fingers[full.joint(joint).name] = value
+                mujoco.mj_forward(full, data)
+                np.testing.assert_allclose(full_arm.gravity_torque(q, gravity, fingers),
+                                           data.qfrc_bias[:7], atol=1e-9, rtol=0)
+                self.assertFalse(any(w.number for w in (*rigid.data.warning, *data.warning)))
 
     def test_arm_inertias_limits_and_effort_match_urdf(self):
         import mujoco

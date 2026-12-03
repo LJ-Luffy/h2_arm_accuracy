@@ -8,9 +8,10 @@ from scipy.spatial import ConvexHull
 from .model import ROOT
 
 MESH_BOUNDS = ROOT / "models/assembled/mesh_bounds.json"
-WORKCELL_MIN_M = np.array([.22, -.40, -.21])
-WORKCELL_MAX_M = np.array([.43, -.10, .22])
-MAX_COM_SHIFT_M = .015
+WORKCELL_MIN_M = np.array([.035, -.46, -.28])
+WORKCELL_MAX_M = np.array([.46, -.06, .28])
+MAX_COM_SHIFT_M = .020
+MIN_SUPPORT_MARGIN_M = .060
 BENCH_HEIGHT_M = .85
 BENCH_XY_M = np.array([[.30, -.56], [.82, .22]])
 BENCH_THICKNESS_M = .025

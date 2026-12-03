@@ -151,8 +151,8 @@ class SafetyGeometry:
         gaps = self._separations(q, frames)
         return float(gaps.min()), float(np.min(gaps - half_interval_rad * self.pair_motion_radii))
 
-    def camera_visibility(self, q, offset, cameras, markers):
-        frames = self.arm.frames(q)[0]
+    def camera_visibility(self, q, offset, cameras, markers, *, frames=None):
+        frames = self.arm.frames(q)[0] if frames is None else frames
         wrist = frames[-1]
         T = wrist @ offset
         points = np.asarray(markers) @ T[:3, :3].T + T[:3, 3]

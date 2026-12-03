@@ -2,6 +2,8 @@
 
 import importlib.util
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -74,8 +76,25 @@ class ControlPhysicsTests(unittest.TestCase):
         self.assertLess(results["adaptive_precision"], 0.2)
         self.assertLess(results["adaptive_precision"], results["pd_gravity"])
 
+    def test_demo_reports_six_arrivals_and_does_not_write_logs(self):
+        with tempfile.TemporaryDirectory(prefix="h2_control_demo_") as temp:
+            output = Path(temp) / "logs"
+            run = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/run_experiment.py"), "--mode", "sim",
+                 "--stage", "demo", "--out", str(output)],
+                cwd=ROOT, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            visits = re.findall(r"^\[(RP|AP) [1-3]/3\] 点 ([A-F]).*?误差: ([\d.]+) mm",
+                                run.stdout, flags=re.MULTILINE)
+            self.assertEqual([point for _, point, _ in visits], list("ABCDEF"))
+            self.assertTrue(all(float(error) < 1 for _, _, error in visits))
+            self.assertIn("合计 6 次", run.stdout)
+            self.assertFalse(output.exists())
+
     def test_complete_three_stage_pipeline_20_visits(self):
         from h2_control.experiment import run_simulation, evaluate_pipeline
+        from h2_control.standing import MAX_COM_SHIFT_M, MIN_SUPPORT_MARGIN_M
 
         with tempfile.TemporaryDirectory(prefix="h2_control_pipeline_") as temp:
             run_simulation(temp, progress=False)
@@ -91,7 +110,8 @@ class ControlPhysicsTests(unittest.TestCase):
             self.assertEqual(summary["settled_before_2_5s"], 138)
             self.assertEqual(summary["settled_005mm_before_2_5s"], 138)
             self.assertLess(summary["terminal_tangent_overshoot_mm"], .05)
-            self.assertLess(summary["max_simulated_com_shift_mm"], 15)
+            self.assertLess(summary["max_simulated_com_shift_mm"], MAX_COM_SHIFT_M * 1000)
+            self.assertGreaterEqual(summary["min_simulated_support_margin_mm"], MIN_SUPPORT_MARGIN_M * 1000)
             self.assertLess(summary["steady_peak_to_peak_mm"], 0.05)
 
 

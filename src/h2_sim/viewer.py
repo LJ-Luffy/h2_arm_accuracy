@@ -11,7 +11,7 @@ import time
 import numpy as np
 import mujoco
 from h2_control.controller import PrecisionController, load_config
-from h2_control.experiment import read_waypoints, schedule, planned_path
+from h2_control.experiment import STAGES, read_waypoints, schedule, planned_path
 from h2_control.model import ArmKinematics, ROOT
 from h2_sim.runtime import ArmSimulation, ArmSDKCommand, VISUAL_SCENE
 
@@ -33,8 +33,9 @@ def close_window(viewer):
 
 def plan_visits(points, stage, repeats):
     if stage == 'demo':
-        return [('demo', p, 1) for p in points['rp']+points['ap'][:1]]
-    stages=('rp','calib','ap') if stage=='all' else (stage,)
+        return [(s, p, t) for s in ('rp', 'ap')
+                for p, t in schedule(points[s], s, 1, include_initial=False)]
+    stages=STAGES if stage=='all' else (stage,)
     return [(s,p,t) for s in stages for p,t in schedule(points[s],s,repeats)]
 
 

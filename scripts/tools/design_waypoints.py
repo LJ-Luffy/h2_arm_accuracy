@@ -14,9 +14,10 @@ from h2_control.model import ArmKinematics
 from h2_control.geometry import SafetyGeometry, load_optics
 from h2_control.ik import solve_ik
 from h2_control.controller import DEFAULT_REAL_GAIN_SCALE, load_config
-from h2_control.experiment import near_target_rebound_m, preflight
+from h2_control.experiment import near_target_rebound_m, path_metrics, preflight
 from h2_control.standing import (
-    BENCH_HEIGHT_M, BENCH_XY_M, MAX_COM_SHIFT_M, WORKCELL_MAX_M, WORKCELL_MIN_M, StandingGeometry,
+    BENCH_HEIGHT_M, BENCH_XY_M, MAX_COM_SHIFT_M, MIN_SUPPORT_MARGIN_M,
+    WORKCELL_MAX_M, WORKCELL_MIN_M, StandingGeometry,
 )
 from h2_control.trajectory import plan_approach
 
@@ -28,34 +29,53 @@ def design(candidates=1400, seed=1729):
     heavy = StandingGeometry(arm, hand_mass_scale=1.2)
     config = load_config()
     real_config = {**config, "velocity": (np.asarray(config["velocity"]) * DEFAULT_REAL_GAIN_SCALE).tolist()}
-    offset, cameras, markers = load_optics()
+    optics = load_optics()
+    height = standing.torso_height_m
     rng = np.random.default_rng(seed)
     pool = []
     attempts = 0
-    while len(pool) < candidates and attempts < candidates * 65:
-        attempts += 1
-        q = rng.uniform(
-            [-1.18, -1.02, -1.32, -0.68, -1.10, -0.289, -0.91],
-            [1.02, 0.10, 1.32, 1.12, 1.10, 0.289, 0.62],
-        )
-        frames = arm.frames(q)[0]
-        T = frames[-1]
-        p = T[:3, 3]
-        if np.any(p < WORKCELL_MIN_M) or np.any(p > WORKCELL_MAX_M):
-            continue
-        _, _, shift, margin = heavy.metrics(q, frames)
-        if shift > .0135 or margin < .060:
-            continue
-        quality = arm.quality(q)
-        if quality["sigma_min"] < 0.075 or quality["limit_margin_deg"] < 16.5:
-            continue
-        clearance = geo.clearance(q, frames)
-        if clearance < 0.028:
-            continue
-        vis = geo.camera_visibility(q, offset, cameras, markers)
-        if not vis.all():
-            continue
-        pool.append((q, T, quality, clearance, vis))
+    # The low workspace sits close to the body and needs a nearly vertical forearm.
+    # Give it its own joint sampling and retain a margin from the singular posture.
+    strata = (
+        (candidates // 7, 1.035, 1.11, .038,
+         [-.22, -.38, -.54, 1.06, -.66, -.22, -.72],
+         [.19, -.13, .25, 1.78, .49, .23, .27]),
+        (candidates // 2, 1.10, 1.31, .070,
+         [-1.06, -1.12, -1.33, -.68, -1.22, -.289, -.94],
+         [1.12, .14, 1.40, 1.30, 1.22, .289, .85]),
+        (candidates - candidates // 7 - candidates // 2, 1.31, 1.44, .075,
+         [-1.27, -1.10, -1.42, -.68, -1.28, -.289, -.94],
+         [1.08, .16, 1.42, 1.28, 1.28, .289, .85]),
+    )
+    for quota, ground_min, ground_max, sigma_min, lower, upper in strata:
+        kept = 0
+        for q in rng.uniform(lower, upper, (quota * 90, 7)):
+            if kept == quota:
+                break
+            attempts += 1
+            frames = arm.frames(q)[0]
+            T = frames[-1]
+            p = T[:3, 3]
+            if np.any(p < WORKCELL_MIN_M) or np.any(p > WORKCELL_MAX_M):
+                continue
+            if not ground_min <= p[2] + height <= ground_max:
+                continue
+            _, _, shift, margin = heavy.metrics(q, frames)
+            if shift > MAX_COM_SHIFT_M - .0015 or margin < MIN_SUPPORT_MARGIN_M + .001:
+                continue
+            quality = arm.quality(q)
+            if quality["sigma_min"] < sigma_min or quality["limit_margin_deg"] < 16.5:
+                continue
+            clearance = geo.clearance(q, frames)
+            if clearance < .028:
+                continue
+            vis = geo.camera_visibility(q, *optics, frames=frames)
+            if not vis.all():
+                continue
+            pool.append((q, T, quality, clearance, vis))
+            kept += 1
+        if kept < quota:
+            raise ValueError(f"Height {ground_min:.3f}–{ground_max:.3f} m: found {kept}/{quota} candidates")
     if len(pool) < 100:
         raise ValueError(f"Only {len(pool)} viable candidates")
     P = np.array([x[1][:3, 3] for x in pool])
@@ -65,52 +85,66 @@ def design(candidates=1400, seed=1729):
 
     def safe_edge(start, target):
         tip = arm.fk(target)[:3, 3]
-        path = plan_approach(start, target, config, arm)
-        errors = []
-        for segment in path.segments:
-            for t in np.linspace(0, segment.duration, 21):
+        full = plan_approach(start, target, config, arm)
+        for segment in full.segments:
+            errors = []
+            for t in np.linspace(0, segment.duration, 13):
                 q = segment.sample(t)[0]
-                F = arm.frames(q)[0]
-                errors.append(np.linalg.norm(F[-1, :3, 3] - tip))
-                if (arm.limit_margin_deg(q) < 15.4 or geo.clearance(q, F) < .026
-                        or heavy.metrics(q, F)[2] > .0143):
+                frames = arm.frames(q)[0]
+                errors.append(np.linalg.norm(frames[-1, :3, 3] - tip))
+                if (geo.clearance(q, frames) < .015
+                        or not geo.camera_visibility(q, *optics, frames=frames).all()):
                     return False
-        if near_target_rebound_m(errors) > .001:
-            return False
-        # The slower main segment follows a slightly different curve because
-        # the blend meets the same terminal velocity. Check that order too.
-        real_path = plan_approach(start, target, real_config, arm)
-        errors = [np.linalg.norm(arm.fk(real_path.sample(t)[0])[:3, 3] - tip)
-                  for t in np.linspace(0, real_path.duration, 121)]
-        return near_target_rebound_m(errors) <= .001
+            if segment is full.segments[0] and near_target_rebound_m(errors) > .001:
+                return False
+        # Half-speed blending changes the curve as well as its duration.
+        slow = plan_approach(start, target, real_config, arm)
+        for path in (full, slow):
+            try:
+                metrics = path_metrics(path, arm, geo, config["soft_margin_deg"], .016,
+                                       heavy, optics=optics)
+            except ValueError:
+                return False
+            if metrics["near_target_rebound_m"] > .001:
+                return False
+        return True
 
     def separation():
         return np.min(np.linalg.norm(P[:, None] - P[used], axis=2), axis=1) if used else np.full(len(P), np.inf)
 
-    def pick(scores, sources, following=None):
+    def pick(scores, sources, following=None, *, revisited=False):
         for i in np.argsort(-scores):
             if not np.isfinite(scores[i]):
                 break
-            if all(safe_edge(start, Q[i]) for start in sources) and (
-                following is None or safe_edge(Q[i], following)
-            ):
-                used.append(int(i))
-                return int(i)
+            if not all(safe_edge(start, Q[i]) for start in sources):
+                continue
+            if following is not None and not safe_edge(Q[i], following):
+                continue
+            if revisited and not safe_edge(Q[i], Q[i]):
+                continue
+            used.append(int(i))
+            return int(i)
         raise ValueError("No separated candidate with safe connecting motion")
 
-    def triangle(goals):
+    def triangle(goals, height_bands):
         indices = []
         start = initial
-        for goal in goals:
-            score = -np.linalg.norm((P - goal) / [.21, .30, .32], axis=1)
+        for goal, (ground_min, ground_max) in zip(goals, height_bands):
+            target = np.array(goal) - [0, 0, height]
+            score = -np.linalg.norm((P - target) / [.30, .34, .24], axis=1)
             score[separation() < .061] = -np.inf
-            i = pick(score, [start], Q[indices[0]] if len(indices) == 2 else None)
+            outside = (P[:, 2] + height < ground_min) | (P[:, 2] + height > ground_max)
+            score[outside] = -np.inf
+            i = pick(score, [start], Q[indices[0]] if len(indices) == 2 else None,
+                     revisited=not indices)
             indices.append(i)
             start = Q[i]
         return indices
 
-    rp = triangle(np.array([[.23, -.27, -.07], [.365, -.37, .08], [.26, -.17, .194]]))
-    ap = triangle(np.array([[.32, -.33, -.015], [.41, -.18, .12], [.35, -.37, .198]]))
+    rp = triangle(((.039, -.28, 1.04), (.42, -.43, 1.24), (.26, -.090, 1.42)),
+                  ((1.035, 1.065), (1.17, 1.33), (1.38, 1.44)))
+    ap = triangle(((.12, -.31, 1.075), (.445, -.13, 1.30), (.37, -.40, 1.432)),
+                  ((1.05, 1.13), (1.22, 1.38), (1.38, 1.44)))
     # Six roll/pitch bins, three yaw ranges per bin. Score spatial spread
     # together with the information for the external translation/rotation
     # and a possible three-axis correction to the marker offset.
@@ -211,7 +245,10 @@ def design(candidates=1400, seed=1729):
                       zero_com_xy_m=standing.zero_com[:2].tolist(),
                       support_polygon_xy_m=standing.support_xy.tolist(),
                       sole_contacts_torso_m=[f.tolist() for f in standing.feet],
-                      max_com_shift_mm=MAX_COM_SHIFT_M * 1000),
+                      max_com_shift_mm=MAX_COM_SHIFT_M * 1000,
+                      min_support_margin_mm=MIN_SUPPORT_MARGIN_M * 1000,
+                      min_clearance_mm=config["clearance_m"] * 1000,
+                      min_limit_margin_deg=config["soft_margin_deg"]),
         geometry=dict(
             span_m=np.ptp(P[used], axis=0).tolist(),
             calibration_span_m=np.ptp(K, axis=0).tolist(),
@@ -232,8 +269,8 @@ def design(candidates=1400, seed=1729):
         **rows,
     )
     result["paths"] = dict(
-        sim=preflight(result, config, hand_mass_scale=1.2),
-        continuous_order=preflight(result, real_config, reset_between_stages=False),
+        sim=preflight(result, config, hand_mass_scale=1.2, check_optics=True),
+        continuous_order=preflight(result, real_config, reset_between_stages=False, check_optics=True),
     )
     if any(p["max_rebound_after_tcp_within_5mm_mm"] > 1.0 for p in result["paths"].values()):
         raise ValueError("Final trajectory returns past the near-target envelope")

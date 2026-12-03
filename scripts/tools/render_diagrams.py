@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用模型、装配记录、点表和闭环日志重绘七张中文核对图。"""
+"""用模型、装配记录、点表和闭环日志重绘八张中文核对图。"""
 import argparse
 import json
 import os
@@ -15,6 +15,7 @@ matplotlib.use("Agg")
 from matplotlib import font_manager, pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, FancyBboxPatch, Polygon, Rectangle
+from matplotlib.ticker import MaxNLocator
 from fontTools.ttLib import TTFont
 import mujoco
 import numpy as np
@@ -25,7 +26,7 @@ from build_models import ASSEMBLED, BOUNDS, H2, bracket_data, fmt, neck_data, qu
 from h2_accuracy.kinematics import BASE, WRIST
 from h2_accuracy.urdf_dynamics import URDFTree, origin
 from h2_control.model import ArmKinematics, TAU_MAX
-from h2_control.standing import MAX_COM_SHIFT_M, bench_box
+from h2_control.standing import bench_box
 from h2_sim.viewer import Playback, decorate
 
 NAMES = (
@@ -36,6 +37,7 @@ NAMES = (
     "05_化学工位点位与站立稳定.png",
     "06_连续平滑进近轨迹.png",
     "07_MuJoCo仿真预览.png",
+    "08_点位选取依据与范围.png",
 )
 INK, MUTED, GRID = "#172e41", "#476274", "#dbe5eb"
 PAPER, PANEL = "#f1f5f8", "#ffffff"
@@ -468,6 +470,8 @@ def stage_legend(fig, y):
 def spatial_poses(output, points):
     work = points["workcell"]
     height = work["torso_height_m"]
+    bench_height = work["bench_height_m"]
+    com_radius = work["max_com_shift_mm"]
     geometry = points["geometry"]
     arm = ArmKinematics()
     full = arm.tree.poses("pelvis")[0]
@@ -475,7 +479,7 @@ def spatial_poses(output, points):
                      lambda n: ".61 .71 .77 .40" if not n.startswith(("r_", "marker_", "wrist_clamp", "marker_holder")) else None)
     model, data = scene(parts, bench=height)
     fig = sheet("化学工位点位与双脚站立稳定",
-                "胸部基系  ·  台面离地 0.85 m  ·  四个视角使用同一组右腕 TCP 目标")
+                f"胸部基系  ·  台面离地 {bench_height:.2f} m  ·  四个视角使用同一组右腕 TCP 目标")
     panels = [("立体", 139, -13, [0.16, -.12, -.26], 2.51),
               ("正面", 180, 0, [.13, -.09, -.28], 2.46),
               ("右侧面", 90, 0, [.27, -.12, -.28], 2.46),
@@ -497,7 +501,7 @@ def spatial_poses(output, points):
             low_limit = min(row["target_position_m"][2] for stage, *_ in STAGES for row in points[stage])
             for z in [low_limit, top_limit]:
                 line3(ax, project, [[.208, 0, z], [.49, 0, z]], color=MUTED, lw=.8, ls=":")
-            callout(ax, project, [.62, -.42, far[2]], "离地 0.85 m", (.40, .22), color="#3c7788")
+            callout(ax, project, [.62, -.42, far[2]], f"离地 {bench_height:.2f} m", (.40, .22), color="#3c7788")
         if i == 3:
             triad(ax, project, np.array([0, 0, 0.]), [.17, .15, 0])
     stage_legend(fig, .342)
@@ -512,16 +516,18 @@ def spatial_poses(output, points):
         contact = np.array(sole)[:, :2] * 1000
         ax.add_patch(Polygon(contact, fc="#b7d4df", ec="#49768a", lw=.9))
         ax.text(*contact.mean(axis=0), text, ha="center", va="center", fontsize=10)
-    ax.add_patch(Circle(zero, MAX_COM_SHIFT_M * 1000, color=GREEN, alpha=.22, lw=1))
+    ax.add_patch(Circle(zero, com_radius, color=GREEN, alpha=.22, lw=1))
     ax.scatter(*xy.T, s=10, c=GREEN)
     ax.set_axis_off()
     fig.text(.052, .080, "示意面积为两脚接触轮廓的凸包", color=MUTED, fontsize=9.5)
 
     small = card(fig, (.325, .070, .274, .230), "相对零位的 CoM 偏移 · 放大")
     ax = fig.add_axes([small[0] + .022, small[1] + .034, .117, small[3] - .035])
-    ax.set(aspect="equal", xlim=(-16, 17), ylim=(-17, 17), xticks=[-15, 0, 15], yticks=[-15, 0, 15])
+    lim = (-com_radius - 2, com_radius + 2)
+    ticks = [-com_radius, 0, com_radius]
+    ax.set(aspect="equal", xlim=lim, ylim=lim, xticks=ticks, yticks=ticks)
     ax.axhline(0, color=GRID, lw=.8); ax.axvline(0, color=GRID, lw=.8)
-    ax.add_patch(Circle((0, 0), 15, fc="#e8f5ef", ec=GREEN, lw=1.1, ls="--"))
+    ax.add_patch(Circle((0, 0), com_radius, fc="#e8f5ef", ec=GREEN, lw=1.1, ls="--"))
     for stage, _, color, shape in STAGES:
         delta = np.array([p["com_shift_xy_mm"] for p in points[stage]])
         ax.scatter(*delta.T, c=color, marker=shape, s=18, ec="white", lw=.4, zorder=3)
@@ -529,7 +535,7 @@ def spatial_poses(output, points):
     ax.tick_params(labelsize=8.5, length=2, pad=1)
     ax.set_xlabel("ΔX（mm）", fontsize=9, labelpad=1)
     ax.set_ylabel("ΔY（mm）", fontsize=9, labelpad=1)
-    fig.text(.485, .149, "虚线半径 15 mm\n十字为零位质心", color=MUTED, fontsize=9.8, va="center")
+    fig.text(.485, .149, f"虚线半径 {com_radius:g} mm\n十字为零位质心", color=MUTED, fontsize=9.8, va="center")
 
     _ = card(fig, (.621, .070, .341, .230), "24 点与路径")
     ylines = (.240, .201, .161, .122)
@@ -594,7 +600,7 @@ def trajectory_plot(output, results):
     ax.text(join, .058, "衔接", color="#8a531d", fontsize=10, ha="center", va="center")
     fig.text(.658, .509, "末段速度方向固定，接上后连续减速，到终点归零。", fontsize=10.5, color=MUTED)
 
-    card(fig, (.642, .075, .320, .363), "138 次到位的各轴力矩峰值")
+    card(fig, (.642, .075, .320, .363), f"{summary['visits']} 次到位的各轴力矩峰值")
     ax = fig.add_axes([.698, .151, .229, .225])
     used = np.array(summary["peak_torque_nm"])
     fraction = used / TAU_MAX * 100
@@ -611,21 +617,23 @@ def trajectory_plot(output, results):
     save(fig, output, 5)
 
 
-def preview(output):
-    playback = Playback("rp", repeats=1)
+def preview(output, points):
+    _, stage, point = min((row["ground_height_m"], stage, row["point_id"])
+                          for stage, *_ in STAGES for row in points[stage])
+    playback = Playback(stage, repeats=1)
     dt = playback.plant.model.opt.timestep
-    while playback.index < 2:
+    while playback.row["point_id"] != point:
         playback.advance((playback.total_ticks - playback.visit_tick) * dt)
     playback.advance(playback.move_ticks * dt + 1.0)
     model, data = playback.plant.model, playback.plant.data
     wrist = data.body(WRIST)
     center, R = wrist.xpos.copy(), wrist.xmat.reshape(3, 3).copy()
-    fig = sheet("MuJoCo 闭环仿真预览", "受扰动场景的真实渲染帧  ·  右臂已抵达 RP 的 B 点")
+    fig = sheet("MuJoCo 闭环仿真预览", f"受扰动闭环仿真  ·  右臂已抵达最低目标 {point} 点")
     rect = card(fig, (.041, .126, .574, .718), "实验台、H2 全身与 24 个目标")
     ax, project = inset(fig, rect, model, data, camera([.20, -.13, -.25], 2.44, 126, -12),
                         overlay=playback, point_radius=.008, normalize_background=False)
     callout(ax, project, [.58, -.43, -.312], "0.85 m 台面参考", (.58, .22), color="#315b67")
-    callout(ax, project, center, "B 点的实际腕部", (.06, .72))
+    callout(ax, project, center, f"{point} 点的实际腕部", (.06, .67))
     rect = card(fig, (.640, .344, .322, .501), "同一帧 · 手背侧腕口")
     direction = -R[:, 1] + .36 * R[:, 0] + .23 * R[:, 2]
     az = np.rad2deg(np.arctan2(direction[1], direction[0])) + 180
@@ -644,11 +652,108 @@ def preview(output):
     save(fig, output, 6)
 
 
+def waypoint_bounds(output, points):
+    work, geometry = points["workcell"], points["geometry"]
+    height = work["torso_height_m"]
+    bench = 1000 * np.array(work["bench_xy_m"])
+    bench_z = (work["bench_height_m"] - height) * 1000
+    low, high = 1000 * np.array(work["torso_bounds_m"])
+    rows = [row for stage, *_ in STAGES for row in points[stage]]
+    xyz = 1000 * np.array([row["target_position_m"] for row in rows])
+    actual_low, actual_high = xyz.min(axis=0), xyz.max(axis=0)
+    fig = sheet("点位选取依据与范围",
+                f"胸部基系 torso_link 离地 {height:.3f} m  ·  腕内 TCP  ·  台面离地 {work['bench_height_m']:.2f} m",
+                size=(17, 11))
+    handles = [Line2D([0], [0], color=GREEN, ls="--", label="候选边界"),
+               Line2D([0], [0], color=INK, label="24 点包络")]
+    handles.extend(Line2D([0], [0], color=color, lw=0, marker=shape, label=label)
+                   for _, label, color, shape in STAGES)
+    fig.legend(handles=handles, loc="center", bbox_to_anchor=(.5, .853), ncol=5, frameon=False)
+
+    card(fig, (.041, .465, .447, .356), "右侧视图 · 前伸与高度")
+    card(fig, (.515, .465, .447, .356), "俯视图 · 前伸与侧向")
+    for axis, rect, ylabel in ((2, [.094, .541, .313, .227], "胸部系 Z（mm）"),
+                               (1, [.566, .541, .365, .227], "胸部系 Y（mm）")):
+        ax = fig.add_axes(rect)
+        ax.set_axisbelow(True)
+        ax.grid(alpha=.75)
+        ax.set(xlim=(min(low[0], bench[0, 0]) - 35, high[0] + 55),
+               xlabel="胸部系 X（mm）", ylabel=ylabel)
+        ymin = min(low[axis], bench_z if axis == 2 else bench[0, 1])
+        ax.set_ylim(ymin - 30, high[axis] + 45)
+        if axis == 2:
+            ax.hlines(bench_z, bench[0, 0], bench[1, 0], color="#508e9b", linewidth=2.5)
+            ground = ax.secondary_yaxis("right", functions=(lambda z: z / 1000 + height,
+                                                             lambda z: (z - height) * 1000))
+            ground.set_ylabel("离地高度（m）", labelpad=7)
+            ground.yaxis.set_major_locator(MaxNLocator(nbins=7))
+        else:
+            ax.add_patch(Rectangle(bench[0], *(bench[1] - bench[0]), color="#508e9b", alpha=.12))
+            ax.axvline(bench[0, 0], color="#508e9b", lw=1.2)
+        for lo, hi, color, ls in ((low, high, GREEN, "--"), (actual_low, actual_high, INK, "-")):
+            ax.add_patch(Rectangle((lo[0], lo[axis]), hi[0] - lo[0], hi[axis] - lo[axis],
+                                   fill=False, ec=color, ls=ls, lw=1.25))
+        for stage, _, color, shape in STAGES:
+            pos = 1000 * np.array([row["target_position_m"] for row in points[stage]])
+            ax.scatter(pos[:, 0], pos[:, axis], c=color, marker=shape, s=34, ec="white", lw=.6, zorder=3)
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=7))
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=7))
+    fig.text(.055, .478, "蓝线为台面高度 · TCP 离地 "
+             f"{geometry['ground_height_range_m'][0]:.3f}–{geometry['ground_height_range_m'][1]:.3f} m",
+             color=MUTED, fontsize=10)
+    fig.text(.529, .478, f"蓝色为台面范围 · 前沿 X = {bench[0, 0]:.0f} mm", color=MUTED, fontsize=10)
+
+    card(fig, (.041, .066, .566, .365), "24 点净空、质心偏移与关节限位裕度")
+    ax = fig.add_axes([.094, .158, .440, .188])
+    limits = ax.twinx()
+    idx = np.arange(len(rows))
+    for plot, key, offset, color, label in (
+        (ax, "clearance_mm", -.24, BLUE, "净空"),
+        (ax, "com_shift_mm", 0, "#b76a17", "质心偏移"),
+        (limits, "limit_margin_deg", .24, GREEN, "硬限位裕度"),
+    ):
+        plot.bar(idx + offset, [row[key] for row in rows], width=.22, color=color, label=label)
+    ax.set_ylim(0, 1.12 * max(work["min_clearance_mm"], work["max_com_shift_mm"],
+                              max(max(row["clearance_mm"], row["com_shift_mm"]) for row in rows)))
+    limits.set_ylim(0, 1.12 * max(work["min_limit_margin_deg"], max(row["limit_margin_deg"] for row in rows)))
+    for plot, threshold, color, label in (
+        (ax, work["min_clearance_mm"], BLUE, "净空下限"),
+        (ax, work["max_com_shift_mm"], "#b76a17", "质心上限"),
+        (limits, work["min_limit_margin_deg"], GREEN, "限位下限"),
+    ):
+        plot.axhline(threshold, color=color, ls="--", linewidth=1.15, label=f"{label} {threshold:g}")
+    ax.set(xlim=(-.6, len(idx) - .4), xticks=idx, xticklabels=[row["point_id"] for row in rows],
+           ylabel="净空与质心偏移（mm）")
+    limits.set_ylabel("硬限位裕度（°）", color=GREEN)
+    ax.tick_params(axis="x", labelsize=9, labelrotation=45)
+    for plot in (ax, limits):
+        plot.yaxis.set_major_locator(MaxNLocator(nbins=5))
+    ax.set_axisbelow(True)
+    ax.yaxis.grid(alpha=.65)
+    handles, labels = ax.get_legend_handles_labels()
+    more_handles, more_labels = limits.get_legend_handles_labels()
+    fig.legend(handles + more_handles, labels + more_labels, loc="center",
+               bbox_to_anchor=(.322, .102), ncol=3, fontsize=9, frameon=False)
+
+    card(fig, (.634, .066, .328, .365), "K01–K18 腕部角度覆盖")
+    ax = fig.add_axes([.680, .158, .256, .188])
+    wrist = np.rad2deg([row["q_target_rad"][4:] for row in points["calib"]])
+    for values, label, color in zip(wrist.T, ("横滚", "俯仰", "偏航"), (BLUE, "#b76a17", GREEN)):
+        ax.plot(values, color=color, marker=".", label=label, lw=1.3)
+    ax.set(ylabel="关节角（°）", xticks=[0, 4, 8, 12, 17],
+           xticklabels=[points["calib"][i]["point_id"] for i in (0, 4, 8, 12, 17)])
+    ax.grid(alpha=.7)
+    ax.legend(loc="lower center", bbox_to_anchor=(.50, 1.02), ncol=3, fontsize=9, frameon=False)
+    fig.text(.649, .099, f"标定位置条件数  {geometry['calibration_condition_number']:.2f}  ·  "
+             f"双脚支撑裕度 ≥ {geometry['min_support_margin_mm']:.1f} mm", color=MUTED, fontsize=9.5)
+    save(fig, output, 7)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=ROOT / "data/results/arm_experiment")
     parser.add_argument("--out", type=Path, default=ROOT / "docs/images")
-    parser.add_argument("--figure", type=int, choices=range(1, 8), action="append")
+    parser.add_argument("--figure", type=int, choices=range(1, 9), action="append")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         setup_font(temp)
@@ -658,13 +763,11 @@ def main():
         jobs = (
             (overview, points["workcell"]), (wrist_tcp, cut), (direct_mount, cut),
             (fixtures, bracket_data()), (spatial_poses, points), (trajectory_plot, args.results),
+            (preview, points), (waypoint_bounds, points),
         )
-        for i in args.figure or range(1, 8):
-            if i == 7:
-                preview(args.out)
-            else:
-                render_figure, values = jobs[i - 1]
-                render_figure(args.out, values)
+        for i in args.figure or range(1, 9):
+            render_figure, values = jobs[i - 1]
+            render_figure(args.out, values)
 
 
 if __name__ == "__main__":

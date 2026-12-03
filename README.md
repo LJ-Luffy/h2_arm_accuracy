@@ -1,34 +1,143 @@
 # 宇树 H2 右臂定位精度
 
-本项目用 OptiTrack 测量 H2 右臂在化学实验台工位的重复定位精度（RP）、绝对定位精度（AP）和点间距误差（AD）。24 个目标按双脚固定站姿规划，可用 MuJoCo 演练 138 次有效到位。
+本项目用 OptiTrack 测量 H2 右臂在化学实验台工位的重复定位精度（RP）、绝对定位精度（AP）和点间距误差（AD）。24 个目标按双脚固定站姿规划。MuJoCo 可演练完整的 138 次有效到位，也可快速查看 6 个代表点。
 
-胸部基系为 `torso_link`。TCP 在右腕第 7 轴内部的旋转中心，沿当地 `+X` 前行 54.533 mm 到银白安装端面。Wuji Hand 2.2 保留带序列号与线缆槽的黑色颈段。四球支架朝后安装在手背 `−Y` 侧的中间四孔。
+## 核心结论与参数速览
 
-24 个 TCP 目标离地 **1.104–1.380 m**。最新 138 次受扰动到位的最大 RP 为 **0.03520 mm**、标定 RMSE 为 **0.00715 mm**、最大 AP 为 **0.03003 mm**。全部在到位后 0.43 s 内进入 0.05 mm 误差带并保持到取窗结束。[实验结果与限位数据](docs/手臂控制与选点说明.md)
+### 坐标系与安装
 
-![MuJoCo 闭环仿真预览](docs/images/07_MuJoCo仿真预览.png)
+| 项目 | 参数 |
+| --- | --- |
+| 胸部基系 | `torso_link`，双足零位时离地 **1.162 m**。+X 向前，+Y 向左，+Z 向上。 |
+| 右腕 TCP | `right_wrist_yaw_link`，原点为第 7 轴内部轴心，沿局部 +X 到银白端面 **54.53 mm**。 |
+| 灵巧手与支架 | Wuji Hand 2.2 保留黑色圆柱颈段直装。四球支架装在手背 `−Y` 侧的中间四孔。 |
+| `T_tcp_rb` | 四球刚体系到 TCP 的变换，平移 `[0.030655603485, −0.060438263915, +0.000117606041] m`，旋转 xyzw `[0, 0, 0, 1]`。 |
 
-## 目录结构
+| 名义球心（TCP 系） | X（mm） | Y（mm） | Z（mm） |
+| --- | ---: | ---: | ---: |
+| M1 | 44.528657 | −52.950678 | +27.559124 |
+| M2 | 4.529032 | −52.914877 | +27.728535 |
+| M3 | 44.295717 | −52.950469 | −27.440382 |
+| M4 | 29.269007 | −82.937032 | −27.376853 |
 
-```text
-models/
-  h2/                      宇树官方 URDF 与网格清单
-  wuji_hand2/               舞肌官方来源与右手模型快照
-  bracket/                  原始 STEP、孔位与惯量、轻量 STL
-  assembled/               合成 URDF、颈段切面记录与 MuJoCo 场景
-config/                     控制、安装偏移、点位、仿真物理与相机
-scripts/
-  view_sim.py               打开 MuJoCo 窗口，也可录视频或截图
-  run_experiment.py         离线预检、闭环仿真和实机执行
-  eval_repeatability.py     阶段 1 · 重复定位精度
-  calibrate_world_to_torso.py  阶段 2 · 标定世界系和胸部系
-  eval_accuracy.py          阶段 3 · 绝对定位精度和点间距
-  inspect_model.py          查看关节、螺丝孔和四球偏移
-  tools/                    模型维护
-src/                        分析、控制与仿真源码
-docs/                       四份专题文档与配图
-data/                       原始记录、中间数据与分析结果
-tests/                      自动测试
+名义球径为 9.5 mm。现场应核对实际球径、M1–M4 编号和 Motive 刚体轴向，按实测球心更新偏移。[安装配置](config/mount_and_markers.yaml) · [模型与装配说明](docs/模型与装配说明.md) · [动捕操作指南](docs/动捕操作指南.md)
+
+### 化学工位、站立与仿真
+
+| 项目 | 结果 |
+| --- | --- |
+| 24 个 TCP 目标 | 胸部系 X 0.035 至 0.450、Y −0.451 至 −0.118、Z −0.112 至 0.270 m。离地 **1.050–1.432 m**，旧版 **1.104–1.380 m**，最低点降低约 **54 mm**。 |
+| 净空与硬限位 | 点位最小净空 **30.37 mm**，最小硬限位裕度 **16.57°**。规划路径的净空和限位裕度保守下界分别为 **17.26 mm**、**15.02°**。 |
+| 站立与四机视线 | 点位最大 ΔCoM **16.27 mm**，最小支撑裕度 **61.75 mm**。轨迹 ΔCoM 上界 **17.20 mm**，支撑裕度下界 **61.45 mm**。24 点与仿真、实机两种顺序下的 28 条规划路径采样均通过四机四球视线核对。 |
+| 18 点标定 | 位置条件数 **1.75**，含三轴球组偏移修正的条件数 **5.39**。 |
+| 控制 | 100 Hz 分轴 PD、重力前馈、自适应稳态补偿，主段与末段连续平滑衔接。实机以 **50% 增益、50% 规划速度**起步。 |
+| MuJoCo 到位误差 | 138 次位置误差 **0.0101–0.0362 mm**（均值 **0.0253 mm**），最大姿态误差 **0.0069°**。最高力矩比例 **19.67%**。 |
+
+固定零位站姿下，腕内 TCP 的几何下界为 **1.0247 m**。低位搜索向台面前沿的身体侧延伸，给手掌与指尖留出净空。[正式点表](config/waypoints.json) · [工位与几何复核](docs/手臂控制与选点说明.md#化学工位与双脚站姿)
+
+仿真误差取到位后 2.5–3.5 s 的腕内 TCP 位置距离和姿态夹角均值，峰值力矩按各轴 URDF 峰值计算。站立裕度依据整机质心与鞋底接触包络，实机站姿与视线在现场核对。[手臂控制与选点说明](docs/手臂控制与选点说明.md)
+
+### 实验室 121 无线连接
+
+操作电脑接入 **`AIchem_bot`**，Wi-Fi 密码为 `REDACTED_LOCAL_CREDENTIAL`，网关为 `192.168.203.1`。
+
+| 板卡 | 无线地址 | 机内有线 | SSH 登录 | SSH 密码 |
+| --- | --- | --- | --- | --- |
+| PC1（运控） | — | `192.168.123.161` | — | — |
+| **PC2（本项目）** | **`192.168.203.96/24`** | `eth0` · `192.168.123.162` | `unitree@192.168.203.96` | `REDACTED_LOCAL_CREDENTIAL` |
+| PC3（Thor） | `192.168.203.86/24` | `eth10` · `192.168.123.163` | `unitree@192.168.203.86` | REDACTED_LOCAL_CREDENTIAL |
+
+[连接配置](config/robot_connection.yaml) · [同步、运行与回传命令](#实机无线操作)
+
+## 仿真快速上手
+
+在项目根目录准备 Python 3.12 环境。终端闭环仿真和离线预检使用仓库自带的物理模型。打开 3D 场景或录制画面前，先下载官方网格。
+
+```bash
+# 创建 Python 3.12 虚拟环境
+uv venv --python 3.12
+
+# 安装 MuJoCo、数值计算和绘图依赖
+uv pip install --python .venv/bin/python -r requirements-sim.txt
+
+# 快速跑 A/B/C/D/E/F 各一次，逐点打印到位误差
+.venv/bin/python scripts/run_experiment.py --mode sim --stage demo
+
+# 完整运行 RP、标定和 AP，终端输出逐点误差与各阶段汇总
+.venv/bin/python scripts/run_experiment.py --mode sim
+```
+
+`--stage rp`、`--stage calib`、`--stage ap` 可单独运行一个阶段。默认仿真输出到终端。需要三阶段动捕 CSV、误差图和离线汇总时，加入 `--evaluate`（全阶段，默认写入 `data/results/arm_experiment/`）。
+
+```bash
+# 下载 H2 与 Wuji Hand 2.2 可视化网格，首次打开 3D 场景前执行
+python3 scripts/tools/fetch_wuji_hand2.py
+
+# 在 MuJoCo 窗口循环观看六个目标点，鼠标旋转、平移和缩放
+.venv/bin/python scripts/view_sim.py --stage demo --loop
+
+# 离屏录制前 10 模拟秒，同时保存末帧截图
+.venv/bin/python scripts/view_sim.py --stage demo --duration 10 \
+  --record data/results/demo.mp4 --snapshot data/results/demo.png
+```
+
+## 实机无线操作
+
+1. 操作电脑接入实验室 121 的 `AIchem_bot`。在**操作电脑的项目根目录**同步到 PC2，再用上表的账号登录。
+
+   ```bash
+   # 同步到 PC2 项目目录，保留两端各自的采集数据、虚拟环境和网格缓存
+   rsync -a --exclude='.git/' --exclude='.venv/' --exclude='__pycache__/' \
+     --exclude='data/raw/' --exclude='data/processed/' --exclude='data/results/' \
+     --exclude='models/h2/meshes/' --exclude='models/wuji_hand2/cache/' \
+     --exclude='models/wuji_hand2/vendor/' ./ unitree@192.168.203.96:~/h2_arm_accuracy/
+
+   # 无线登录 PC2
+   ssh unitree@192.168.203.96
+   ```
+
+2. 在 **PC2** 准备 Python 3、NumPy、SciPy、PyYAML 和支持 H2 的宇树 Python SDK。核对双脚、起始姿态、台面前沿、线缆与现场急停，启动 Motive 录制，再运行下列命令。SSH 经 Wi-Fi，PC2 以 100 Hz 通过机内有线 `eth0` 向 PC1 发 `rt/arm_sdk`，控制数据走机内直连。在现场网络不同的情况下，用 `--interface` 覆盖默认网口。[实机预检与操作细节](docs/手臂控制与选点说明.md#实机无线操作)
+
+   ```bash
+   # 在 PC2 进入已同步的项目
+   cd ~/h2_arm_accuracy
+
+   # 离线预检 24 个目标及 28 条规划路径
+   python3 scripts/run_experiment.py --mode real --dry-run
+
+   # 以默认半增益和半速执行，记录到位事件和关节数据
+   python3 scripts/run_experiment.py --mode real --out data/raw
+   ```
+
+3. 采集结束后，在**操作电脑的项目根目录**拉回原始日志，并导出同一轮的 Motive CSV。
+
+   ```bash
+   # 拉回 PC2 的 events.csv、joints.csv 和同轮原始记录
+   rsync -a unitree@192.168.203.96:~/h2_arm_accuracy/data/raw/ ./data/raw/
+   ```
+
+## 动捕离线分析
+
+将时间轴对齐的 Motive 记录导出为 `rp_mocap.csv`、`calib_mocap.csv`、`ap_mocap.csv`，把现场复核的四球偏移保存为 `data/raw/offset.yaml`。[数据格式说明](docs/数据格式说明.md)
+
+```bash
+# 设置三阶段分析的输出根目录
+out=data/results/analysis
+
+# 计算 A/B/C 三点各 20 次的重复定位精度，输出 RP 表和三轴偏差曲线
+.venv/bin/python scripts/eval_repeatability.py \
+  --mocap data/raw/rp_mocap.csv --events data/raw/events.csv --out "$out/rp"
+
+# 用 K01–K18 标定动捕世界系到胸部基系的变换，并计算留一误差
+.venv/bin/python scripts/calibrate_world_to_torso.py \
+  --mocap data/raw/calib_mocap.csv --events data/raw/events.csv \
+  --joints data/raw/joints.csv --offset data/raw/offset.yaml --out "$out/calib"
+
+# 计算独立 D/E/F 各 20 次的绝对定位精度及点间距误差
+.venv/bin/python scripts/eval_accuracy.py \
+  --mocap data/raw/ap_mocap.csv --events data/raw/events.csv \
+  --waypoints config/waypoints.json --offset data/raw/offset.yaml \
+  --calibration "$out/calib/world_to_torso_calib.yaml" --out "$out/ap"
 ```
 
 ## 装配、点位与轨迹
@@ -42,94 +151,3 @@ tests/                      自动测试
 | ![化学工位点位与站立稳定](docs/images/05_化学工位点位与站立稳定.png) | ![点位选取依据与范围](docs/images/08_点位选取依据与范围.png) |
 | **连续进近与采样** | **MuJoCo 闭环预览** |
 | ![连续平滑进近轨迹](docs/images/06_连续平滑进近轨迹.png) | ![MuJoCo 闭环仿真预览](docs/images/07_MuJoCo仿真预览.png) |
-
-## 快速上手
-
-在项目根目录准备 Python 3.12 虚拟环境（数值仿真和离线预检可直接使用随仓库提供的模型；打开 3D 窗口、录视频或截图前，需先下载一次官方网格）。
-
-```bash
-# 1. 创建项目隔离虚拟环境（Python 3.12）
-uv venv --python 3.12
-
-# 2. 在虚拟环境中安装 MuJoCo、CAD/STEP 解析及绘图依赖
-uv pip install --python .venv/bin/python -r requirements-sim.txt
-
-# 3. 下载官方 Wuji Hand 2.2 和 H2 可视化网格到本地缓存（只需执行一次，不入 Git）
-python3 scripts/tools/fetch_wuji_hand2.py
-
-# 4. 打开 MuJoCo 3D 交互窗口观看 H2 手臂移动过程（鼠标左/右键可旋转、平移，滚轮缩放）
-#    --stage 可选 demo / rp / calib / ap / all；--loop 表示循环播放；可加 --speed 2 倍速观看
-.venv/bin/python scripts/view_sim.py --stage demo --loop
-
-# 5. 无窗口离屏录制演示视频（前 10 秒），同时保存末帧截图
-#    --duration 录制秒数，--record 输出 MP4 路径，--snapshot 输出 PNG 路径
-.venv/bin/python scripts/view_sim.py --stage demo --duration 10 \
-  --record data/results/demo.mp4 --snapshot data/results/demo.png
-```
-
-## 日常使用
-
-### 1. 模型查看、预检与仿真
-
-```bash
-# 打印右臂 7 关节参数、手腕零位坐标、手背中间四孔对齐坐标和 M1–M4 球心位置
-.venv/bin/python scripts/inspect_model.py
-
-# 实机上电前的离线安全预检（不连接机器人，只检查 24 点与 28 条路径的净空、限位与站立质心）
-.venv/bin/python scripts/run_experiment.py --mode real --dry-run
-
-# 在 MuJoCo 物理仿真中跑完 138 次有效到位（阶段 1 RP → 阶段 2 标定 → 阶段 3 AP）
-# --evaluate 表示仿真结束后自动调用下方三个分析脚本并生成汇总 summary.json
-.venv/bin/python scripts/run_experiment.py --mode sim --evaluate
-
-# （可选维护命令）汇总核验仿真结果的误差、净空与力矩指标，输出 verification.json
-.venv/bin/python scripts/tools/verify_sim.py --results data/results/arm_experiment
-
-# （可选维护命令）在修改点位或控制参数后，按最新仿真日志重新绘制文档配图（需 Noto Sans CJK 字体）
-.venv/bin/python scripts/tools/render_diagrams.py --results data/results/arm_experiment
-```
-
-仿真默认将日志和 `summary.json` 写入 `data/results/arm_experiment/`。
-
-### 2. 实机执行
-
-实机需安装宇树 H2 Python SDK，接好急停后按 [手臂控制与选点说明](docs/手臂控制与选点说明.md) 核对脚位、起始姿态和线缆，再把 `--interface` 改为现场连接机器人的网卡名：
-
-```bash
-# 通过 rt/arm_sdk 驱动实机按顺序执行三阶段动作，并保存机器人到位事件 events.csv 与关节日志 joints.csv
-# 实机默认以 50% 增益和 50% 速度安全起步（可通过 --gain-scale 调整），--out 为日志输出目录
-.venv/bin/python scripts/run_experiment.py --mode real --interface enp2s0 --out data/raw
-```
-
-### 3. 动捕离线精度分析（三阶段）
-
-将三个阶段的 OptiTrack Take 分别导出为 `rp_mocap.csv`、`calib_mocap.csv`、`ap_mocap.csv`（已与机器人时间轴对齐），并准备好现场四球偏移文件 `data/raw/offset.yaml`（可基于 `config/mount_and_markers.yaml` 导出），依次执行：
-
-```bash
-out=data/results/analysis
-
-# 阶段 1：计算 A/B/C 三点各 20 次的重复定位精度 RP，输出 rp_summary.csv 和三轴偏差曲线图
-#   --mocap 动捕 CSV，--events 机器人到位时刻 CSV，--out 结果输出目录
-.venv/bin/python scripts/eval_repeatability.py \
-  --mocap data/raw/rp_mocap.csv --events data/raw/events.csv --out "$out/rp"
-
-# 阶段 2：用 K01–K18 共 18 个姿态标定动捕世界系与胸部基系的转换关系，输出 world_to_torso_calib.yaml 与留一误差
-#   --joints 机器人 7 关节实测反馈 CSV，--offset 右腕 TCP 到四球刚体的偏移 YAML
-.venv/bin/python scripts/calibrate_world_to_torso.py \
-  --mocap data/raw/calib_mocap.csv --events data/raw/events.csv \
-  --joints data/raw/joints.csv --offset data/raw/offset.yaml --out "$out/calib"
-
-# 阶段 3：计算独立三点 D/E/F 各 20 次的绝对定位精度 AP 与点间距误差 AD，输出 ap_summary.csv 和误差图
-#   --waypoints 理论目标点表 JSON，--calibration 阶段 2 算出的世界系↔胸部系标定文件
-.venv/bin/python scripts/eval_accuracy.py \
-  --mocap data/raw/ap_mocap.csv --events data/raw/events.csv \
-  --waypoints config/waypoints.json --offset data/raw/offset.yaml \
-  --calibration "$out/calib/world_to_torso_calib.yaml" --out "$out/ap"
-```
-
-## 详细文档
-
-- [模型与装配说明](docs/模型与装配说明.md) · 关节、直装、螺丝与四球偏移。
-- [手臂控制与选点说明](docs/手臂控制与选点说明.md) · 控制参数、24 点坐标和仿真结果。
-- [动捕操作指南](docs/动捕操作指南.md) · 四相机、L-Frame、刚体与录制。
-- [数据格式说明](docs/数据格式说明.md) · CSV、点位表和时间对齐。

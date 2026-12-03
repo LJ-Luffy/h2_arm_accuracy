@@ -184,7 +184,13 @@ class PlanningTests(unittest.TestCase):
 
     def test_point_geometric_and_camera_constraints(self):
         offset, cameras, markers = load_optics()
-        for p in sum((self.points[k] for k in ("rp", "calib", "ap")), []):
+        points = sum((self.points[k] for k in ("rp", "calib", "ap")), [])
+        xyz = np.array([p["target_position_m"] for p in points])
+        height = xyz[:, 2] + self.geo.standing.torso_height_m
+        self.assertLessEqual(height.min(), 1.06)
+        self.assertTrue(1.38 <= height.max() <= 1.44)
+        self.assertTrue(np.all(np.ptp(xyz, axis=0) > [.203, .286, .276]))
+        for p in points:
             q = np.array(p["q_target_rad"])
             self.assertGreaterEqual(self.arm.limit_margin_deg(q), 15)
             self.assertGreater(self.geo.clearance(q), 0.025)
