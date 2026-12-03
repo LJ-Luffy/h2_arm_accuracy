@@ -1,2 +1,5 @@
 # Preserve the upstream URDF byte for byte, including its original CRLF endings.
 /assets/h2_official/H2.urdf -text whitespace=cr-at-eol
+
+# Preserve original CAD exporter whitespace as well as its CRLF bytes.
+/assets/bracket_cad/*.STEP -text -whitespace

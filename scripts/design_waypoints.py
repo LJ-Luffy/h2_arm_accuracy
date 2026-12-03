@@ -20,7 +20,7 @@ from h2_accuracy.kinematics import read_offset
 def design(candidates=700, seed=1729):
     arm = ArmKinematics()
     geo = SafetyGeometry(arm)
-    _, offset = read_offset(ROOT / "config/tcp_marker_offset_sim.yaml")
+    _, offset = read_offset(ROOT / "config/tcp_marker_offset_wuji2.yaml")
     optical = yaml.safe_load((ROOT / "config/cameras_sim.yaml").read_text())
     rng = np.random.default_rng(seed)
     pool = []
@@ -160,8 +160,8 @@ def design(candidates=700, seed=1729):
         selection_seed=seed,
         candidate_count=len(pool),
         attempts=attempts,
-        visibility_status="hypothetical cameras and placeholder marker bracket; revalidate on hardware",
-        offset_config="config/tcp_marker_offset_sim.yaml",
+        visibility_status="hypothetical cameras, exact STEP bracket, nominal unmeasured sphere seating; revalidate on hardware",
+        offset_config="config/tcp_marker_offset_wuji2.yaml",
         initial_q_rad=[-0.65, -0.55, 0, 0.4, 0, 0, 0],
         geometry=dict(
             span_m=np.ptp(P[used], axis=0).tolist(),

@@ -12,8 +12,7 @@ data/raw/*
 data/processed/*
 data/results/*
 !data/**/.gitkeep
-assets/bracket_cad/*
-!assets/bracket_cad/.gitkeep
+assets/bracket_cad/generated/
 # Reproducibly fetched simulation assets; small source snapshots remain tracked.
 assets/wuji_hand2/cache/
 assets/wuji_hand2/vendor/

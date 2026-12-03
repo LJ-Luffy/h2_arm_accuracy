@@ -153,7 +153,7 @@ class PlanningTests(unittest.TestCase):
         import yaml
 
         optical = yaml.safe_load((ROOT / "config/cameras_sim.yaml").read_text())
-        _, T = read_offset(ROOT / "config/tcp_marker_offset_sim.yaml")
+        _, T = read_offset(ROOT / "config/tcp_marker_offset_wuji2.yaml")
         for p in sum((self.points[k] for k in ("rp", "calib", "ap")), []):
             q = np.array(p["q_target_rad"])
             self.assertGreaterEqual(self.arm.quality(q)["limit_margin_deg"], 15)

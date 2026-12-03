@@ -1,0 +1,798 @@
+{
+  "date": "2026-12-04",
+  "scope": "Nominal CAD assembly and simulated accuracy; no physical accuracy claim",
+  "reproduction": [
+    ".venv/bin/python scripts/parse_bracket_cad.py",
+    ".venv/bin/python scripts/build_h2_wuji2_model.py",
+    ".venv/bin/python scripts/build_h2_wuji2_model.py --meshes",
+    ".venv/bin/python scripts/design_waypoints.py --candidates 1400",
+    ".venv/bin/python scripts/run_arm_experiment.py --mode sim --evaluate --out data/results/step_assembly"
+  ],
+  "source_sha256": {
+    "config/arm_controller.yaml": "67db3fcf0e4c4b9d3840a66f0490e5b88d7675c4cfb661a1ecaaaec651ffc2c1",
+    "config/wuji_hand2_mount.yaml": "b20a2730ec8f329694dc2b8565c64d4fed494bf8ae6eac58665689b22796adc1",
+    "config/bracket_mount.yaml": "29fed2cf2d8da4d5c3f1e69dcd502603e84c6f96a264aaa0779ed27594f40bfc",
+    "config/waypoints_h2_wuji2.json": "e93d0c45a0f5ff8bbac596c8744ba9c74eace69936782ce5eba30424b3f2d29e",
+    "config/cameras_sim.yaml": "3ed4b9d67e3dc903b73067e07b513c1175eca6735b9ddf66e75e88f498bc976d",
+    "config/tcp_marker_offset_wuji2.yaml": "10927aade92efab8368ecb341e9869568036329e73cd2a38684ca230d8cc8ac2",
+    "sim/h2_right_arm_wuji2.xml": "19f5a2703307898ea5608d2e58868ab11c32f4e5653da1b2c7c0c296ff8c6e4a",
+    "assets/h2_wuji2/H2_wuji_hand2_rigid.urdf": "ac81792b9f94baa2a505d75efc4ea1ed34ede3a37ef31a81ace326cad109861c",
+    "assets/bracket_cad/assembly.json": "3c8cffade1dbdf0fbd0b8d90d25934e4d3d8192bf1523ffceeadec4ef8918230",
+    "assets/bracket_cad/optical_surfaces.npz": "9eb5ede5dc02dfafd29bdb745009384bf8cda202a41143625678da2b7e8e716a",
+    "scripts/parse_bracket_cad.py": "6ff10aea1e6f23865327902f1845c6c6ca9eceb31e8d268155fe12c3285359e9",
+    "requirements-sim.txt": "b90f69a1915938c8153fa5063992badea8dc3d32d897a3d277898b893fbfdbc2",
+    "config/sim_realistic.yaml": "38758233243e5b2687dc596d715881f07d4d5139c476f7214ba42d990c13ccc1",
+    "scripts/build_h2_wuji2_model.py": "89bc44712ed310e47c559b68c8eda8dbb6ed273591602f6f699c968510bc4027",
+    "src/h2_sim/viewer.py": "34b0f94eb3d19c69b878217c1a81ec5243cebdeebe7d45986df09c224c2ec439"
+  },
+  "geometry": {
+    "selected_mount": "positive_y_rear_lower",
+    "parts": {
+      "wrist_clamp": {
+        "dimensions_native_mm": [
+          23.300319004453,
+          66.34371473327789,
+          104.84179695153767
+        ],
+        "volume_mm3": 36297.90504035975,
+        "mass_kg": 0.04500940225004609,
+        "com_m": [
+          0.03746648804510333,
+          -4.0268980679381006e-05,
+          8.898851322944323e-05
+        ],
+        "inertia_com_kg_m2": [
+          [
+            7.539545654615871e-05,
+            -2.1878690606231692e-08,
+            -2.0651460257616047e-07
+          ],
+          [
+            -2.1878690606231692e-08,
+            5.225506829523951e-05,
+            1.8984855834007272e-10
+          ],
+          [
+            -2.0651460257616047e-07,
+            1.8984855834007272e-10,
+            2.6636193146633063e-05
+          ]
+        ],
+        "solid_count": 4
+      },
+      "marker_holder": {
+        "dimensions_native_mm": [
+          60.00000010000001,
+          45.0000001,
+          45.0
+        ],
+        "volume_mm3": 11207.443208111014,
+        "mass_kg": 0.013897229578057656,
+        "com_m": [
+          0.03537777516751132,
+          0.041663339852694506,
+          -0.010366820486068325
+        ],
+        "inertia_com_kg_m2": [
+          [
+            3.7852805941702758e-06,
+            1.889840851709392e-07,
+            -3.256833029211547e-07
+          ],
+          [
+            1.889840851709392e-07,
+            4.051172779198755e-06,
+            -2.915370917172783e-07
+          ],
+          [
+            -3.2568330292115463e-07,
+            -2.9153709171727826e-07,
+            1.5273856294314945e-06
+          ]
+        ],
+        "solid_count": 1
+      }
+    },
+    "mating": {
+      "common_volume_mm3": 0.0,
+      "surface_distance_mm": 2.842170943040401e-14
+    },
+    "wrist_registration": {
+      "native_frame": "H2 pelvis at all joints zero; verified by shared mesh vertices",
+      "matching_vertices": 178,
+      "matching_vertex_max_mm": 0.0007264574135121329,
+      "fitted_correction": [
+        [
+          0.9999999999999943,
+          -3.700669003355028e-08,
+          -1.0626419172377055e-07,
+          1.7452934028550082e-09
+        ],
+        [
+          3.7006693477843744e-08,
+          0.9999999999999993,
+          3.226494932058281e-08,
+          -1.652941218164975e-09
+        ],
+        [
+          1.0626419083559213e-07,
+          -3.226495409215657e-08,
+          0.999999999999994,
+          -5.431263376542983e-09
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "registration_rms_mm": 9.396400924970519e-05,
+      "cavity_near_samples": 2241,
+      "cavity_distance_percentiles_mm": [
+        1.6243659200993898e-08,
+        2.2834283666961497e-05,
+        0.02472934881952293,
+        0.13541346070280377
+      ],
+      "max_sampled_penetration_mm": 0.1000415401997598,
+      "note": "About 0.10 mm local designed interference is present; not mathematically zero penetration. Official shell is STL, so distances are tessellation-limited."
+    },
+    "hand_clearance": {
+      "wrist_clamp": {
+        "sampled_hand_min_gap_mm": 7.460365377989975,
+        "max_sampled_hand_penetration_mm": 0.0
+      },
+      "marker_holder": {
+        "sampled_hand_min_gap_mm": 9.404839762542197,
+        "max_sampled_hand_penetration_mm": 0.0
+      },
+      "direct_mount": {
+        "axial_separation_mm": 1.5501142522356126e-06,
+        "method": "Disjoint X intervals of all exact STL vertices (not only point sampling).",
+        "note": "Forward-envelope tangent mount; physical recess depth is not resolved by OEM mesh."
+      }
+    },
+    "markers": {
+      "M1": {
+        "seat_holder_mm": [
+          -27.499999999999993,
+          15.0,
+          -7.499999999999993
+        ],
+        "axis_holder": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "center_wrist_m": [
+          0.04433509741232827,
+          0.05287251258795657,
+          -0.037440192868439956
+        ],
+        "rb_m": [
+          0.013626688423457125,
+          -0.007512199198348432,
+          -0.027557988421043265
+        ],
+        "cad_m": [
+          0.04433509741232827,
+          0.05287251258795657,
+          -0.037440192868439956
+        ],
+        "diameter_mm": 9.5,
+        "mass_kg": 0.001
+      },
+      "M2": {
+        "seat_holder_mm": [
+          -27.49999999999999,
+          15.0,
+          32.5
+        ],
+        "axis_holder": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "center_wrist_m": [
+          0.004335472186581021,
+          0.05290831315726256,
+          -0.03727078177375785
+        ],
+        "rb_m": [
+          -0.026372936802290126,
+          -0.007476398629042438,
+          -0.02738857732636116
+        ],
+        "cad_m": [
+          0.004335472186581021,
+          0.05290831315726256,
+          -0.03727078177375785
+        ],
+        "diameter_mm": 9.5,
+        "mass_kg": 0.001
+      },
+      "M3": {
+        "seat_holder_mm": [
+          27.500000000000014,
+          15.0,
+          -7.499999999999993
+        ],
+        "axis_holder": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "center_wrist_m": [
+          0.04456803757421601,
+          0.052872304101243106,
+          0.01755931384605263
+        ],
+        "rb_m": [
+          0.013859628585344865,
+          -0.007512407685061895,
+          0.027441518293449322
+        ],
+        "cad_m": [
+          0.04456803757421601,
+          0.052872304101243106,
+          0.01755931384605263
+        ],
+        "diameter_mm": 9.5,
+        "mass_kg": 0.001
+      },
+      "M4": {
+        "seat_holder_mm": [
+          27.500000000000014,
+          45.0,
+          7.500000000000007
+        ],
+        "axis_holder": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "center_wrist_m": [
+          0.029595028782359284,
+          0.08288571729875777,
+          0.017622843006558413
+        ],
+        "rb_m": [
+          -0.0011133802065118638,
+          0.022501005512452765,
+          0.027505047453955104
+        ],
+        "cad_m": [
+          0.029595028782359284,
+          0.08288571729875777,
+          0.017622843006558413
+        ],
+        "diameter_mm": 9.5,
+        "mass_kg": 0.001
+      }
+    },
+    "edge_lengths_mm": {
+      "M1-M2": 40.0,
+      "M1-M3": 55.00000000000002,
+      "M1-M4": 64.42049363362571,
+      "M2-M3": 68.00735254367721,
+      "M2-M4": 67.4536878161603,
+      "M3-M4": 33.54101966249686
+    }
+  },
+  "payload": {
+    "wrist_payload_mass_kg": 0.7507066318281037,
+    "wrist_payload_com_m": [
+      0.13711487889436216,
+      -0.0005512212454066439,
+      0.0058548358441525925
+    ],
+    "wrist_payload_inertia_com_kg_m2": [
+      [
+        0.0009209210343087085,
+        0.00021921067107636858,
+        6.458127296801664e-05
+      ],
+      [
+        0.00021921067107636858,
+        0.003157402501910818,
+        -8.737348491484402e-05
+      ],
+      [
+        6.458127296801664e-05,
+        -8.737348491484402e-05,
+        0.0025048674858789226
+      ]
+    ]
+  },
+  "waypoints": {
+    "span_m": [
+      0.2645382651220535,
+      0.33631496032924296,
+      0.4856671301853719
+    ],
+    "calibration_span_m": [
+      0.2645382651220535,
+      0.33631496032924296,
+      0.4856671301853719
+    ],
+    "calibration_singular_values_m": [
+      0.6688822318431955,
+      0.5142519648236298,
+      0.19865783109916788
+    ],
+    "calibration_condition_number": 3.3670066170675983,
+    "orientation_rotvec_singular_values_rad": [
+      3.1657893409795705,
+      2.458836134399929,
+      1.2754421107619014
+    ],
+    "augmented_offset_singular_values": [
+      5.7218626264863515,
+      5.564673559775764,
+      5.414098363719698,
+      2.7492577362869848,
+      2.269831217852396,
+      1.8256528117087154,
+      1.629457401478602,
+      1.1189089273795745,
+      1.0208693181817832
+    ],
+    "augmented_offset_condition_number": 5.604892344768732,
+    "wrist_angle_span_deg": [
+      85.36456685510221,
+      31.269058478920243,
+      72.342707398265
+    ],
+    "min_limit_margin_deg": 17.124239944728572,
+    "min_clearance_mm": 25.29295297519757
+  },
+  "preflight": {
+    "unique_paths": 28,
+    "minimum_path_clearance_mm": 23.35378877195732,
+    "estimated_duration_s": 1291.9562379347185
+  },
+  "visibility": {
+    "camera_model": "hypothetical uncalibrated extrinsics",
+    "min_markers_per_camera": 3,
+    "min_cameras_per_marker": 2
+  },
+  "simulation": {
+    "rp_max_mm": 0.02914322917923392,
+    "calib_rmse_mm": 0.005903187938181568,
+    "loocv_rmse_mm": 0.006619868386166279,
+    "ap_max_mm": 0.012895969719706834,
+    "ad_max_mm": 0.0059498188906559335,
+    "ap_rp_max_mm": 0.02644461384500875,
+    "settling_02mm_s": 0.0,
+    "settled_before_2_5s": 138,
+    "visits": 138,
+    "peak_torque_percent": 26.869066354151798,
+    "steady_peak_to_peak_mm": 0.008618758384093539,
+    "rp": [
+      {
+        "point_id": "A",
+        "n": "20",
+        "mean_radius_mm": "0.012775011043365318",
+        "std_radius_mm": "0.005456072711956201",
+        "rp_mm": "0.02914322917923392",
+        "center_x_m": "1.6251786067742091",
+        "range_x_mm": "0.030095023793696996",
+        "center_y_m": "-0.5911184833390591",
+        "range_y_mm": "0.03159163682120436",
+        "center_z_m": "1.0972065015108354",
+        "range_z_mm": "0.024793344836293585",
+        "drift_x_mm": "-0.009811468551834679",
+        "drift_y_mm": "0.0012982428572172466",
+        "drift_z_mm": "-0.004236935208234982",
+        "drift_norm_mm": "0.010765777706173284"
+      },
+      {
+        "point_id": "B",
+        "n": "20",
+        "mean_radius_mm": "0.012823559084417097",
+        "std_radius_mm": "0.003645272622774028",
+        "rp_mm": "0.023759376952739178",
+        "center_x_m": "1.7502216879124752",
+        "range_x_mm": "0.01671952829473966",
+        "center_y_m": "-0.6362343652065513",
+        "range_y_mm": "0.02825366655934136",
+        "center_z_m": "1.329552896073464",
+        "range_z_mm": "0.02692317272701139",
+        "drift_x_mm": "0.006626565778544702",
+        "drift_y_mm": "0.013281776454987515",
+        "drift_z_mm": "-0.0009011164576744335",
+        "drift_norm_mm": "0.014870405868298693"
+      },
+      {
+        "point_id": "C",
+        "n": "20",
+        "mean_radius_mm": "0.013287035353164441",
+        "std_radius_mm": "0.003444506957752636",
+        "rp_mm": "0.023620556226422347",
+        "center_x_m": "1.705319592191596",
+        "range_x_mm": "0.021515973323005255",
+        "center_y_m": "-0.7837580369854842",
+        "range_y_mm": "0.03112335203625527",
+        "center_z_m": "1.4756723908039766",
+        "range_z_mm": "0.026914519913656676",
+        "drift_x_mm": "-0.007978822010201725",
+        "drift_y_mm": "-0.015062865598713948",
+        "drift_z_mm": "0.01019230760923584",
+        "drift_norm_mm": "0.019860379027518242"
+      }
+    ],
+    "ap": [
+      {
+        "point_id": "D",
+        "n": "20",
+        "mean_radius_mm": "0.014083486888762126",
+        "std_radius_mm": "0.00378501625373336",
+        "rp_mm": "0.025438535649962207",
+        "center_x_m": "0.384638003488394",
+        "range_x_mm": "0.024070497867123564",
+        "center_y_m": "-0.33519539409655763",
+        "range_y_mm": "0.0359469254045397",
+        "center_z_m": "0.12883565420580398",
+        "range_z_mm": "0.02646792139815446",
+        "drift_x_mm": "-0.011862099922765879",
+        "drift_y_mm": "-0.00899049291813725",
+        "drift_z_mm": "-0.003689559980035728",
+        "drift_norm_mm": "0.015334641513091838",
+        "ap_mm": "0.012895969719706834",
+        "target_x_m": "0.38464248760412967",
+        "dx_mm": "-0.004484115735670091",
+        "abs_dx_mm": "0.004484115735670091",
+        "target_y_m": "-0.33518687640199396",
+        "dy_mm": "-0.00851769456367002",
+        "abs_dy_mm": "0.00851769456367002",
+        "target_z_m": "0.1288442360249818",
+        "dz_mm": "-0.008581819177816419",
+        "abs_dz_mm": "0.008581819177816419",
+        "center_angle_error_deg": "0.00299471242350379"
+      },
+      {
+        "point_id": "E",
+        "n": "20",
+        "mean_radius_mm": "0.013943171344455926",
+        "std_radius_mm": "0.0037800645625833463",
+        "rp_mm": "0.025283365032205966",
+        "center_x_m": "0.2876112241032261",
+        "range_x_mm": "0.0283929344775391",
+        "center_y_m": "-0.5343814674764478",
+        "range_y_mm": "0.025637465367989165",
+        "center_z_m": "0.2808812121076955",
+        "range_z_mm": "0.02959158386905969",
+        "drift_x_mm": "0.015438994836636244",
+        "drift_y_mm": "0.004050460070792461",
+        "drift_z_mm": "-0.005442758502172129",
+        "drift_norm_mm": "0.01686393810661471",
+        "ap_mm": "0.006616793377594305",
+        "target_x_m": "0.2876158520841294",
+        "dx_mm": "-0.004627980903282314",
+        "abs_dx_mm": "0.004627980903282314",
+        "target_y_m": "-0.5343767749704833",
+        "dy_mm": "-0.004692505964465354",
+        "abs_dy_mm": "0.004692505964465354",
+        "target_z_m": "0.280880625477374",
+        "dz_mm": "0.0005866303214863144",
+        "abs_dz_mm": "0.0005866303214863144",
+        "center_angle_error_deg": "0.0020144005191697787"
+      },
+      {
+        "point_id": "F",
+        "n": "20",
+        "mean_radius_mm": "0.013103117487868127",
+        "std_radius_mm": "0.004447165452380207",
+        "rp_mm": "0.02644461384500875",
+        "center_x_m": "0.4386720020696863",
+        "range_x_mm": "0.018763052250569956",
+        "center_y_m": "-0.364937853233288",
+        "range_y_mm": "0.033537994308829866",
+        "center_z_m": "0.4653007593031216",
+        "range_z_mm": "0.032267676500774556",
+        "drift_x_mm": "-0.008961609612945232",
+        "drift_y_mm": "-0.012159489999441497",
+        "drift_z_mm": "0.01251883460362535",
+        "drift_norm_mm": "0.019618482707240068",
+        "ap_mm": "0.011471340401827486",
+        "target_x_m": "0.43867495142682683",
+        "dx_mm": "-0.0029493571405136976",
+        "abs_dx_mm": "0.0029493571405136976",
+        "target_y_m": "-0.3649284867700207",
+        "dy_mm": "-0.009366463267268532",
+        "abs_dy_mm": "0.009366463267268532",
+        "target_z_m": "0.4653066890846467",
+        "dz_mm": "-0.0059297815250825",
+        "abs_dz_mm": "0.0059297815250825",
+        "center_angle_error_deg": "0.002190106706872769"
+      }
+    ],
+    "ad": [
+      {
+        "point_a": "D",
+        "point_b": "E",
+        "measured_mm": "268.7138616150169",
+        "target_mm": "268.71145753349543",
+        "ad_mm": "0.0024040815214902977",
+        "abs_ad_mm": "0.0024040815214902977"
+      },
+      {
+        "point_a": "D",
+        "point_b": "F",
+        "measured_mm": "342.071708602644",
+        "target_mm": "342.06878380372825",
+        "ad_mm": "0.0029247989157283882",
+        "abs_ad_mm": "0.0029247989157283882"
+      },
+      {
+        "point_a": "E",
+        "point_b": "F",
+        "measured_mm": "292.4740440370443",
+        "target_mm": "292.47999385593494",
+        "ad_mm": "-0.0059498188906559335",
+        "abs_ad_mm": "0.0059498188906559335"
+      }
+    ]
+  },
+  "physics": {
+    "timestep_s": 0.001,
+    "command_delay_s": 0.003,
+    "joint_damping": [
+      0.7,
+      0.6,
+      0.35,
+      0.4,
+      0.15,
+      0.07,
+      0.05
+    ],
+    "armature": [
+      0.08,
+      0.06,
+      0.035,
+      0.035,
+      0.012,
+      0.006,
+      0.004
+    ],
+    "coulomb_static": [
+      1.2,
+      1.0,
+      0.65,
+      0.7,
+      0.3,
+      0.14,
+      0.1
+    ],
+    "coulomb_dynamic": [
+      0.8,
+      0.65,
+      0.4,
+      0.45,
+      0.18,
+      0.08,
+      0.06
+    ],
+    "friction_solver_impedance": 0.999999,
+    "stribeck_velocity_rad_s": 0.012,
+    "encoder_position_std_rad": 8e-06,
+    "encoder_velocity_std_rad_s": 0.0004,
+    "seed": 20261203,
+    "hand_mass_scale": 1.2,
+    "hand_inertia_scale": 1.2,
+    "kp": [
+      80,
+      80,
+      60,
+      60,
+      30,
+      15,
+      15
+    ],
+    "kd": [
+      8,
+      8,
+      6,
+      6,
+      3,
+      1,
+      1
+    ],
+    "control_hz": 100,
+    "encoder_quantization_rad": 2.396844981e-05,
+    "mocap_position_std_m": 4e-05,
+    "mocap_rotation_std_rad": 0.00015,
+    "mocap_hz": 100,
+    "external_disturbance_nm": [
+      0.12,
+      0.1,
+      0.06,
+      0.08,
+      0.03,
+      0.015,
+      0.01
+    ],
+    "external_disturbance_hz": 0.07
+  },
+  "controller_config": {
+    "tcp_link": "right_wrist_yaw_link",
+    "control_hz": 100,
+    "mode": "adaptive_precision",
+    "kp": [
+      299.0,
+      276.0,
+      172.5,
+      206.99999999999997,
+      103.49999999999999,
+      80.5,
+      51.74999999999999
+    ],
+    "kd": [
+      33.77998667850537,
+      29.275988454704652,
+      15.763993783302507,
+      18.015992895202864,
+      6.755997335701074,
+      3.6031985790405727,
+      2.7023989342804295
+    ],
+    "ki": [
+      1794.0,
+      1656.0,
+      1035.0,
+      1241.9999999999998,
+      620.9999999999999,
+      483.0,
+      310.49999999999994
+    ],
+    "integral_limit": [
+      8,
+      7,
+      5,
+      5,
+      3,
+      1.5,
+      1.0
+    ],
+    "integral_deadband_rad": 1.2e-05,
+    "integral_leak_per_s": 0.002,
+    "integral_motion_leak_per_s": 1.0,
+    "adapt_velocity_rad_s": 0.08,
+    "feedforward_slew_nm_s": [
+      80,
+      60,
+      40,
+      40,
+      20,
+      10,
+      10
+    ],
+    "torque_fraction": 0.65,
+    "kp_max": [
+      320,
+      300,
+      200,
+      240,
+      130,
+      95,
+      65
+    ],
+    "kd_max": [
+      40,
+      35,
+      22,
+      24,
+      10,
+      5,
+      4
+    ],
+    "velocity": [
+      0.45,
+      0.4,
+      0.5,
+      0.5,
+      0.6,
+      0.3,
+      0.4
+    ],
+    "acceleration": [
+      0.7,
+      0.6,
+      0.8,
+      0.8,
+      1.0,
+      0.5,
+      0.7
+    ],
+    "approach_offset_rad": [
+      0.012,
+      -0.012,
+      0.01,
+      0.015,
+      0.01,
+      0.008,
+      -0.008
+    ],
+    "approach_speed_scale": 0.12,
+    "approach_min_s": 2.0,
+    "soft_margin_deg": 15,
+    "clearance_m": 0.015,
+    "max_command_step_rad": 0.025,
+    "max_tracking_error_rad": 0.15,
+    "feedback_timeout_s": 0.1,
+    "weight_ramp_s": 2.0
+  },
+  "peak_torque_nm": [
+    18.879940748791444,
+    16.12143981249108,
+    6.01542411185658,
+    8.179343611600906,
+    1.0968389105586513,
+    1.815610085397194,
+    1.3084321306535813
+  ],
+  "saturated_updates": 0,
+  "maximum_steady_truth_error_mm": 0.025620106638571352,
+  "viewer": {
+    "stage": "demo",
+    "frames": 180,
+    "simulation_seconds": 6.000000000000338,
+    "wall_seconds": 5.612645132001489,
+    "tcp_error_mm": 0.016851768978395805,
+    "mujoco_warnings": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "record": "/tmp/h2_demo_final.mp4",
+    "snapshot": "docs/images/mujoco_arm_preview.png",
+    "width": 1600,
+    "height": 1000,
+    "retained_video": "data/results/step_assembly/demo.mp4"
+  },
+  "interactive_launcher_test": "DISPLAY=:1; --duration .5; clean exit; no MuJoCo warnings",
+  "caveats": [
+    "Clamp/wrist has 0.10 mm local interference in supplied CAD.",
+    "Official wrist STL does not resolve physical mounting recess; direct mount depth remains nominal.",
+    "Four marker bores are 2.4 mm clearance, not M3/M4 threads. 9.5 mm sphere, 4.75 mm centre height and 1 g mass are unmeasured assumptions.",
+    "Six distances are distinct; the two longest differ by only 0.554 mm. Verify Motive labels.",
+    "Cables, fabrication tolerances, friction and camera extrinsics have not been measured on hardware."
+  ],
+  "dynamics_cross_validation": "docs/benchmarks/step_dynamics.json",
+  "verification": {
+    "system_python": {
+      "command": "python3 -m unittest discover -s tests",
+      "tests": 113,
+      "passed": 99,
+      "skipped": 14,
+      "seconds": 33.194,
+      "result": "OK",
+      "skip_reason": "Optional OCP / MuJoCo dependencies intentionally absent from system Python"
+    },
+    "cad_and_viewer_after_final_rebuild": {
+      "command": ".venv/bin/python -m unittest discover -s tests -p test_bracket_and_viewer.py -v",
+      "tests": 10,
+      "skipped": 0,
+      "seconds": 5.488,
+      "result": "OK"
+    },
+    "original_step_bytes_preserved": true,
+    "control_gains_changed": false,
+    "control_gain_decision": "Existing gains meet all gates with the new payload, gravity model, marker offset and optimized waypoints.",
+    "venv_python": {
+      "command": ".venv/bin/python -m unittest discover -s tests",
+      "tests": 113,
+      "passed": 113,
+      "skipped": 0,
+      "seconds": 879.101,
+      "result": "OK",
+      "note": "The marker-fitting test emits the expected near-symmetric layout warning; no MuJoCo warnings."
+    },
+    "venv_dependency_check": "uv pip check --python .venv/bin/python: all 28 installed packages compatible"
+  }
+}

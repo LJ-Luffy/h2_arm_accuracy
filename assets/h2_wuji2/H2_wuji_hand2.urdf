@@ -978,7 +978,7 @@
   <joint name="h2_wuji_mount_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="r_mount" />
-    <origin xyz="0.063241249999999999 0 -0.00017221000000000001" rpy="0 -1.5707963267948966 0" />
+    <origin xyz="0.054532676935195923 0 -0.00017221000000000001" rpy="0 -1.5707963267948966 0" />
   </joint>
   <link name="r_mount">
     <inertial>
@@ -1797,5 +1797,159 @@
     <parent link="r_mount" />
     <child link="h2_wuji_adapter" />
     <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <link name="wrist_clamp">
+    <inertial>
+      <origin xyz="0.03746648804510333 -4.0268980679381006e-05 8.8988513229443233e-05" rpy="0 0 0" />
+      <mass value="0.045009402250046092" />
+      <inertia ixx="7.5395456546158713e-05" iyy="5.2255068295239513e-05" izz="2.6636193146633063e-05" ixy="-2.1878690606231692e-08" ixz="-2.0651460257616047e-07" iyz="1.8984855834007272e-10" />
+    </inertial>
+    <visual>
+      <origin xyz="0.03548322453466296 -3.1056005555668564e-05 9.1269601885643481e-05" rpy="0 0 0" />
+      <geometry>
+        <box size="0.023300229316232768 0.066343714593069592 0.10484170726333528" />
+      </geometry>
+      <material name="proxy_wrist_clamp">
+        <color rgba="0.45 0.55 0.65 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.03548322453466296 -3.1056005555668564e-05 9.1269601885643481e-05" rpy="0 0 0" />
+      <geometry>
+        <box size="0.023300229316232768 0.066343714593069592 0.10484170726333528" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="wrist_clamp_joint" type="fixed">
+    <parent link="right_wrist_yaw_link" />
+    <child link="wrist_clamp" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <link name="marker_holder">
+    <inertial>
+      <origin xyz="0.035377775167511318 0.041663339852694506 -0.010366820486068325" rpy="0 0 0" />
+      <mass value="0.013897229578057656" />
+      <inertia ixx="3.7852805941702758e-06" iyy="4.0511727791987553e-06" izz="1.5273856294314945e-06" ixy="1.889840851709392e-07" ixz="-3.2568330292115469e-07" iyz="-2.9153709171727831e-07" />
+    </inertial>
+    <visual>
+      <origin xyz="0.024445265969013877 0.055629030769193677 -0.0099086749309407682" rpy="0 0 0" />
+      <geometry>
+        <box size="0.04524122892782384 0.045017855726017748 0.060067226308228389" />
+      </geometry>
+      <material name="proxy_marker_holder">
+        <color rgba="0.45 0.55 0.65 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.024445265969013877 0.055629030769193677 -0.0099086749309407682" rpy="0 0 0" />
+      <geometry>
+        <box size="0.04524122892782384 0.045017855726017748 0.060067226308228389" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="marker_holder_joint" type="fixed">
+    <parent link="right_wrist_yaw_link" />
+    <child link="marker_holder" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <link name="marker_M1">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <visual>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+      <material name="reflective_M1">
+        <color rgba="0.85 1 0.1 1" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="M1_joint" type="fixed">
+    <parent link="right_wrist_yaw_link" />
+    <child link="marker_M1" />
+    <origin xyz="0.044335097412328273 0.052872512587956569 -0.037440192868439956" rpy="0 0 0" />
+  </joint>
+  <link name="marker_M2">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <visual>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+      <material name="reflective_M2">
+        <color rgba="0.85 1 0.1 1" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="M2_joint" type="fixed">
+    <parent link="right_wrist_yaw_link" />
+    <child link="marker_M2" />
+    <origin xyz="0.0043354721865810214 0.052908313157262563 -0.037270781773757852" rpy="0 0 0" />
+  </joint>
+  <link name="marker_M3">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <visual>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+      <material name="reflective_M3">
+        <color rgba="0.85 1 0.1 1" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="M3_joint" type="fixed">
+    <parent link="right_wrist_yaw_link" />
+    <child link="marker_M3" />
+    <origin xyz="0.044568037574216013 0.052872304101243106 0.017559313846052631" rpy="0 0 0" />
+  </joint>
+  <link name="marker_M4">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <visual>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+      <material name="reflective_M4">
+        <color rgba="0.85 1 0.1 1" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <sphere radius="0.0047499999999999999" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="M4_joint" type="fixed">
+    <parent link="right_wrist_yaw_link" />
+    <child link="marker_M4" />
+    <origin xyz="0.029595028782359284 0.082885717298757766 0.017622843006558413" rpy="0 0 0" />
   </joint>
 </robot>

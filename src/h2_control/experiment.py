@@ -178,12 +178,12 @@ def run_simulation(
         or abs(sample_ticks * backend.dt - 1 / c["mocap_hz"]) > 1e-9
     ):
         raise ValueError("Rates must divide physics clock")
-    _, offset = read_offset(ROOT / "config/tcp_marker_offset_sim.yaml")
+    _, offset = read_offset(ROOT / "config/tcp_marker_offset_wuji2.yaml")
     world = np.eye(4)
     world[:3, :3] = Rotation.from_euler("xyz", [2, -3, 17], degrees=True).as_matrix()
     world[:3, 3] = [1.2, -0.4, 1.0]
     (out / "offset.yaml").write_text(
-        (ROOT / "config/tcp_marker_offset_sim.yaml").read_text()
+        (ROOT / "config/tcp_marker_offset_wuji2.yaml").read_text()
     )
     (out / "waypoints.json").write_text(
         json.dumps(data, ensure_ascii=False, indent=2) + "\n"

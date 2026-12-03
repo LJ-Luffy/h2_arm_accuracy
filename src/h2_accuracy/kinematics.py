@@ -51,6 +51,8 @@ def urdf_chain(path, base=BASE, tip=None):
                   if joint.get('type') == 'fixed' and joint.find('parent').get('link') == WRIST]
         if HAND in mounts:
             tip = HAND
+        elif 'r_mount' in mounts and by_child['r_mount'].get('name') == 'h2_wuji_mount_joint':
+            tip = 'r_mount'  # Wuji hand remains the mount when rigid CAD payloads are siblings.
         elif len(mounts) == 1:
             tip = mounts[0]  # H2 Plus mounts its palm as right_hand_C_MC.
         elif not mounts:

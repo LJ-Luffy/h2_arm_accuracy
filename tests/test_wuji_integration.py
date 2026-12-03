@@ -62,7 +62,7 @@ class WujiOfflineTests(unittest.TestCase):
     def test_mount_axes_anatomy_and_tcp(self):
         arm=ArmModel(FULL);T=np.linalg.solve(arm.fk(np.zeros(7),'right_wrist_yaw_link'),arm.fk(np.zeros(7),'r_mount'))
         np.testing.assert_allclose(T[:3,:3],[[0,0,-1],[0,1,0],[1,0,0]],atol=1e-15)
-        np.testing.assert_allclose(T[:3,3],[.06324125,0,-.00017221],atol=1e-15)
+        np.testing.assert_allclose(T[:3,3],[.05453267693519592,0,-.00017221],atol=1e-15)
         p=URDFTree(SOURCE).poses('r_mount')[0]
         thumb=T[:3,:3]@p['r_thumb_tip'][:3,3]
         middle=T[:3,:3]@p['r_middle_finger_tip'][:3,3]

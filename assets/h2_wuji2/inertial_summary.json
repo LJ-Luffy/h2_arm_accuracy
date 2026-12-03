@@ -52,7 +52,7 @@
       2.220446049250313e-16,
       -0.0,
       -1.0,
-      0.06324125
+      0.05453267693519592
     ],
     [
       0.0,
@@ -900,9 +900,89 @@
       ]
     }
   },
+  "bracket_parts": {
+    "wrist_clamp": {
+      "mass_kg": 0.04500940225004609,
+      "com_m": [
+        0.03746648804510333,
+        -4.0268980679381006e-05,
+        8.898851322944323e-05
+      ],
+      "inertia_com_kg_m2": [
+        [
+          7.539545654615871e-05,
+          -2.1878690606231692e-08,
+          -2.0651460257616047e-07
+        ],
+        [
+          -2.1878690606231692e-08,
+          5.225506829523951e-05,
+          1.8984855834007272e-10
+        ],
+        [
+          -2.0651460257616047e-07,
+          1.8984855834007272e-10,
+          2.6636193146633063e-05
+        ]
+      ],
+      "volume_mm3": 36297.90504035975,
+      "mass_source": "homogeneous CAD estimate"
+    },
+    "marker_holder": {
+      "mass_kg": 0.013897229578057656,
+      "com_m": [
+        0.03537777516751132,
+        0.041663339852694506,
+        -0.010366820486068325
+      ],
+      "inertia_com_kg_m2": [
+        [
+          3.7852805941702758e-06,
+          1.889840851709392e-07,
+          -3.256833029211547e-07
+        ],
+        [
+          1.889840851709392e-07,
+          4.051172779198755e-06,
+          -2.915370917172783e-07
+        ],
+        [
+          -3.2568330292115463e-07,
+          -2.9153709171727826e-07,
+          1.5273856294314945e-06
+        ]
+      ],
+      "volume_mm3": 11207.443208111014,
+      "mass_source": "homogeneous CAD estimate"
+    }
+  },
+  "wrist_payload_mass_kg": 0.7507066318281037,
+  "wrist_payload_com_m": [
+    0.13711487889436216,
+    -0.0005512212454066439,
+    0.0058548358441525925
+  ],
+  "wrist_payload_inertia_com_kg_m2": [
+    [
+      0.0009209210343087085,
+      0.00021921067107636858,
+      6.458127296801664e-05
+    ],
+    [
+      0.00021921067107636858,
+      0.003157402501910818,
+      -8.737348491484402e-05
+    ],
+    [
+      6.458127296801664e-05,
+      -8.737348491484402e-05,
+      0.0025048674858789226
+    ]
+  ],
   "model_caveats": [
     "Official tactile pad masses are provisional.",
-    "Additional H2 adapter mass defaults to unmeasured/excluded.",
+    "Direct hand mount uses official STL forward envelope; recess depth unmeasured.",
+    "STEP bracket nominal density 1.24 g/cm3; sphere hardware dimensions unmeasured.",
     "Zero hand posture is splayed, not all fingers parallel.",
     "Collision boxes are proxies; self collision disabled in reference MJCF."
   ]

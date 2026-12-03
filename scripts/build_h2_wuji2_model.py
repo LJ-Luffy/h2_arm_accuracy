@@ -113,6 +113,32 @@ def integrated(c, rigid=False):
         I = np.array([[a,e,f],[e,b,g],[f,g,d]])
         R = T[:3,:3]
         add_inertial(adapter, c['adapter_mass_kg'], R.T @ (np.array(c['adapter_com_parent_m'])-T[:3,3]), R.T @ I @ R)
+    add_bracket(root)
+    return root
+
+
+def bracket_data():
+    return json.loads((ROOT/'assets/bracket_cad/assembly.json').read_text())
+
+
+def add_bracket(root):
+    # CAD-to-wrist transforms are baked into meshes and mass properties.
+    # Attachment link axes coincide with the wrist; native datums remain in assembly.json.
+    data=bracket_data()
+    for name,part in data['parts'].items():
+        link=fixed(root, name+'_joint', 'right_wrist_yaw_link', name)
+        add_inertial(link, part['mass_kg'], part['com_m'], np.array(part['inertia_com_kg_m2']))
+        vis=ET.SubElement(link,'visual')
+        ET.SubElement(ET.SubElement(vis,'geometry'),'mesh',filename=str(ROOT/part['mesh_path']))
+    radius=data['assumptions']['marker_diameter_mm']*.0005
+    for name,marker in data['markers'].items():
+        link=fixed(root,name+'_joint','right_wrist_yaw_link','marker_'+name,marker['center_wrist_m'])
+        mass=marker['mass_kg'];add_inertial(link,mass,[0,0,0],np.eye(3)*mass*radius**2*.4)
+        for tag in ('visual','collision'):
+            e=ET.SubElement(link,tag)
+            ET.SubElement(ET.SubElement(e,'geometry'),'sphere',radius=fmt([radius]))
+            if tag=='visual':
+                ET.SubElement(ET.SubElement(e,'material',name='reflective_'+name),'color',rgba='0.85 1 0.1 1')
     return root
 
 
@@ -126,7 +152,7 @@ def primitive_geometry(root, bounds, output, meshes=False):
     for link in root.findall('link'):
         name = link.get('name')
         old = link.find('visual')
-        if old is None:
+        if old is None or name.startswith('marker_M'):
             continue
         mesh = old.find('geometry/mesh')
         original = copy.deepcopy(old)
@@ -143,7 +169,7 @@ def primitive_geometry(root, bounds, output, meshes=False):
         visual_mesh = None
         if meshes and mesh is not None:
             base = ROOT / ('assets/wuji_hand2/vendor/meshes/right' if name.startswith('r_') else 'assets/h2_official/meshes')
-            candidate = base / Path(mesh.get('filename')).name
+            candidate = Path(mesh.get('filename')) if name in ('wrist_clamp','marker_holder') else base / Path(mesh.get('filename')).name
             if candidate.exists():
                 original.find('geometry/mesh').set('filename', os.path.relpath(candidate, output.parent))
                 visual_mesh = original
@@ -171,17 +197,22 @@ def mujoco_model(root, bounds, output, meshes=False):
     ET.SubElement(defaults, 'geom', contype='1', conaffinity='2', friction='0.8 0.005 0.0001',
                   density='0', rgba='0.4 0.5 0.6 1')
     asset, world, act = [ET.SubElement(model, tag) for tag in ('asset','worldbody','actuator')]
-    ET.SubElement(world, 'light', pos='0 -1 2', dir='0 0 -1')
+    if meshes:
+        ET.SubElement(asset,'texture',name='sky',type='skybox',builtin='gradient',rgb1='0.20 0.27 0.36',rgb2='0.65 0.73 0.81',width='512',height='1024')
+    ET.SubElement(model,'visual')
+    ET.SubElement(model.find('visual'),'global',offwidth='1920',offheight='1080')
+    ET.SubElement(world, 'light', pos='1 -2 2', dir='-0.3 0.4 -1', diffuse='0.8 0.8 0.8')
+    ET.SubElement(world, 'light', pos='-1 1 1', dir='0 -0.2 -1', diffuse='0.5 0.5 0.5')
     arm_chain = urdf_chain(H2, tip='right_wrist_yaw_link')
     first = arm_chain[0]['name']
-    def visit(parent, name, joint=None):
+    def visit(parent, name, joint=None, reference=False):
         T = np.eye(4) if joint is None else origin(joint.find('origin'))
         body = ET.SubElement(parent, 'body', name=name, pos=fmt(T[:3,3]), quat=quat(T[:3,:3]))
         m,c,I = tree.inertias[name]
         if m:
             ET.SubElement(body, 'inertial', mass=fmt([m]), pos=fmt(c),
                           fullinertia=fmt([I[0,0],I[1,1],I[2,2],I[0,1],I[0,2],I[1,2]]))
-        if joint is not None and joint.get('type') != 'fixed':
+        if joint is not None and joint.get('type') != 'fixed' and not reference:
             n = joint.get('name'); lim = joint.find('limit'); effort = float(lim.get('effort'))
             ET.SubElement(body, 'joint', name=n, type='hinge', axis=joint.find('axis').get('xyz'),
                           limited='true', range=f"{lim.get('lower')} {lim.get('upper')}",
@@ -192,21 +223,30 @@ def mujoco_model(root, bounds, output, meshes=False):
         if name in bounds:
             bound = bounds[name]; lo, hi = np.array(bound['min']), np.array(bound['max'])
             color = '0.85 0.52 0.17 1' if 'thumb' in name else ('0.12 0.18 0.24 1' if name in ('r_mount','r_wrist') else '0.65 0.72 0.78 1')
+            if name=='wrist_clamp': color='0.1 0.35 0.55 1'
+            if name=='marker_holder': color='0.9 0.35 0.1 1'
             ET.SubElement(body, 'geom', name=name+'_collision', type='box', pos=fmt((lo+hi)/2),
                           size=fmt((hi-lo)/2), group='3' if meshes else '0', rgba=color)
             if meshes:
                 base = ROOT / ('assets/wuji_hand2/vendor/meshes/right' if name.startswith('r_') else 'assets/h2_official/meshes')
-                path = base / (name + ('.STL' if name.startswith('r_') else '.stl'))
+                path = ROOT/bracket_data()['parts'][name]['mesh_path'] if name in ('wrist_clamp','marker_holder') else base / (name + ('.STL' if name.startswith('r_') else '.stl'))
                 if not path.exists():
                     raise FileNotFoundError(f'{path}: run scripts/fetch_wuji_hand2.py --extras')
                 ET.SubElement(asset, 'mesh', name=name, file=os.path.relpath(path, output.parent))
                 ET.SubElement(body, 'geom', type='mesh', mesh=name, contype='0', conaffinity='0', group='1', rgba=color)
+        if name.startswith('marker_M'):
+            marker=bracket_data()['markers'][name.removeprefix('marker_')]
+            ET.SubElement(body,'geom',name=name+'_sphere',type='sphere',size=fmt([marker['diameter_mm']*.0005]),rgba='0.85 1 0.12 1',group='1' if meshes else '0')
+            ET.SubElement(body,'site',name=name+'_center',size='.001',rgba='1 1 1 1')
         if name in ('right_wrist_yaw_link','r_mount','r_wrist','wuji_right_palm','wuji_right_mount'):
             ET.SubElement(body, 'site', name=name+'_frame', size='0.002', rgba='0.1 0.8 0.8 1')
         for j in tree.children[name]:
+            child=j.find('child').get('link')
             if name == 'torso_link' and j.get('name') != first:
-                continue
-            visit(body, j.find('child').get('link'), j)
+                if not meshes or not child.startswith(('head_','left_')): continue
+                visit(body,child,j,reference=True)
+            else:
+                visit(body,child,j,reference=reference)
     visit(world, 'torso_link')
     return model
 
@@ -218,12 +258,19 @@ def summary(c, bounds):
     records = {}
     for n,(m,p,J) in t.inertias.items():
         records[n] = dict(mass_kg=m, com_link_m=p.tolist(), inertia_com_link_kg_m2=J.tolist())
+    payload_root=integrated(c,rigid=True)
+    wrist=payload_root.find("link[@name='right_wrist_yaw_link']")
+    wrist.remove(wrist.find('inertial'))
+    payload_mass,payload_com,payload_I=URDFTree(payload_root).aggregate('right_wrist_yaw_link')
     return dict(source_version='2026.11.26', hand_mass_kg=mass, hand_com_mount_m=com.tolist(),
                 hand_inertia_com_mount_kg_m2=I.tolist(), hand_pose='all 20 joint angles zero',
                 link_count=len(t.links), actuated_hand_joints=[j.get('name') for j in t.root.findall('joint') if j.get('type')=='revolute'],
-                T_wrist_mount=mount_pose(c).tolist(), per_link=records,
+                T_wrist_mount=mount_pose(c).tolist(), per_link=records, bracket_parts={name:{key:p[key] for key in ('mass_kg','com_m','inertia_com_kg_m2','volume_mm3','mass_source')} for name,p in bracket_data()['parts'].items()},
+                wrist_payload_mass_kg=payload_mass, wrist_payload_com_m=payload_com.tolist(),
+                wrist_payload_inertia_com_kg_m2=payload_I.tolist(),
                 model_caveats=['Official tactile pad masses are provisional.',
-                              'Additional H2 adapter mass defaults to unmeasured/excluded.',
+                              'Direct hand mount uses official STL forward envelope; recess depth unmeasured.',
+                              'STEP bracket nominal density 1.24 g/cm3; sphere hardware dimensions unmeasured.',
                               'Zero hand posture is splayed, not all fingers parallel.',
                               'Collision boxes are proxies; self collision disabled in reference MJCF.'])
 
@@ -249,6 +296,8 @@ def refresh_bounds():
 def build(config=DEFAULT_CONFIG, output_root=ROOT, meshes=False):
     output_root = Path(output_root)
     c = load_config(config); bounds = json.loads(BOUNDS.read_text())
+    for name,part in bracket_data()['parts'].items():
+        bounds[name]=dict(zip(('min','max'),part['bounds_wrist_m']))
     lock = json.loads((ROOT/'assets/wuji_hand2/source_manifest.json').read_text())
     expected = next(x['sha256'] for x in lock['files'] if x['path']=='urdf/right.urdf')
     if hashlib.sha256(WUJI.read_bytes()).hexdigest() != expected:

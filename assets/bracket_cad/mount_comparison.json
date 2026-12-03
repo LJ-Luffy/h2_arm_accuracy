@@ -1,0 +1,98 @@
+[
+  {
+    "id": "positive_y_front_lower",
+    "viable_reference_poses": 12,
+    "visible_camera_marker_pairs": 320,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 1.1718571004216928e-13,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "positive_y_rear_lower",
+    "viable_reference_poses": 24,
+    "visible_camera_marker_pairs": 358,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 1.1718571004216928e-13,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "positive_y_front_center",
+    "viable_reference_poses": 12,
+    "visible_camera_marker_pairs": 317,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 4.484413696928804e-05,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "positive_y_rear_center",
+    "viable_reference_poses": 16,
+    "visible_camera_marker_pairs": 349,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 4.484413696928804e-05,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "positive_y_front_upper",
+    "viable_reference_poses": 11,
+    "visible_camera_marker_pairs": 325,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 6.355287432313019e-14,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "positive_y_rear_upper",
+    "viable_reference_poses": 18,
+    "visible_camera_marker_pairs": 349,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 6.355287432313019e-14,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "negative_y_rear_lower",
+    "viable_reference_poses": 0,
+    "visible_camera_marker_pairs": 186,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 6.961868572213853e-14,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "negative_y_front_lower",
+    "viable_reference_poses": 0,
+    "visible_camera_marker_pairs": 202,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 6.961868572213853e-14,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "negative_y_rear_center",
+    "viable_reference_poses": 1,
+    "visible_camera_marker_pairs": 199,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 4.4844136997709495e-05,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "negative_y_front_center",
+    "viable_reference_poses": 0,
+    "visible_camera_marker_pairs": 205,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 4.4844136997709495e-05,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "negative_y_rear_upper",
+    "viable_reference_poses": 1,
+    "visible_camera_marker_pairs": 204,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 6.961868572213853e-14,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  },
+  {
+    "id": "negative_y_front_upper",
+    "viable_reference_poses": 0,
+    "visible_camera_marker_pairs": 202,
+    "reference_pose_count": 24,
+    "max_alignment_residual_mm": 6.961868572213853e-14,
+    "cable_clearance": "Cable geometry unavailable; rear-facing holder avoids hand envelope, visually check on hardware"
+  }
+]

@@ -1,3 +1,0 @@
-# 占位仿真偏置：尚无真实四球连接件 CAD，严禁解释为已标定值。
-tcp_link: right_wrist_yaw_link
-T_tcp_rb: {xyz_m: [0.13, -0.10, 0.08], quat_xyzw: [0, 0, 0, 1]}

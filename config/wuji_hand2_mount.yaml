@@ -3,18 +3,16 @@
 # H2 q=0: fingers +X (forward), palm +Y (inward), thumb +Z (up).
 parent_link: right_wrist_yaw_link
 child_link: r_mount
-flange_offset_m: [0.05824125, 0.0, -0.00017221]
-# Above is H2's official right_hand_joint datum, NOT a measured flange surface.
-# Wrist mesh max X = 0.054533 m, leaving 3.708 mm to this datum.
-adapter_thickness_m: 0.005  # 现场实测转接件厚度后可改这一行重新生成
-# 5 mm is a provisional H2-side standoff, NOT verified Direct Adapter thickness.
-# Official accessory flange drawing has a 5 mm plate / 8 mm including bosses;
-# this does not establish H2 hole compatibility or the complete stack-up.
+flange_offset_m: [0.05453267693519592, 0.0, -0.00017221]
+# Direct mount: r_mount z=0 tangent to the official wrist STL forward envelope.
+# Photo confirms no external extension; OEM shell STL does not resolve the recess.
+# Axial seating depth is therefore a mesh-based nominal value, not a measured fit.
+adapter_thickness_m: 0.0
 adapter_axis_parent: [1.0, 0.0, 0.0]
 rpy_rad: [0.0, -1.5707963267948966, 0.0]
 # Official r_mount's 69 g is ALREADY in the hand. Extra H2 adapter is separate.
 adapter_mass_kg: 0.0  # UNMEASURED, excluded from nominal model; enter measured mass
-adapter_com_parent_m: [0.06074125, 0.0, -0.00017221]
+adapter_com_parent_m: [0.05453267693519592, 0.0, -0.00017221]
 adapter_inertia_com_kg_m2: [0.00001, 0.00001, 0.00001, 0.0, 0.0, 0.0]
 # Inertia order: Ixx Iyy Izz Ixy Ixz Iyz, axes parallel to parent wrist.
 palm_tcp:

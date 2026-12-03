@@ -1,0 +1,138 @@
+"""Independent CAD assembly invariants plus optional OCP and real EGL smoke tests."""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import numpy as np
+import yaml
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'src'));sys.path.insert(0,str(ROOT/'scripts'))
+from h2_accuracy.urdf_dynamics import URDFTree
+from h2_accuracy.kinematics import read_offset
+from h2_control.geometry import ray_triangles
+CAD=json.loads((ROOT/'assets/bracket_cad/assembly.json').read_text())
+
+class BracketOfflineTests(unittest.TestCase):
+    def test_original_bytes(self):
+        for k,name in [('wrist_clamp','right_wrist_yaw_link_01_clamp.STEP'),('marker_holder','laser_ball_acctachment.STEP')]:
+            self.assertEqual(hashlib.sha256((ROOT/'assets/bracket_cad'/name).read_bytes()).hexdigest(),CAD['parts'][k]['sha256'])
+
+    def test_whole_robot_datum_and_registration(self):
+        base=URDFTree(ROOT/'assets/h2_official/H2.urdf').poses('pelvis')[0]['right_wrist_yaw_link']
+        np.testing.assert_allclose(base@CAD['T_wrist_clamp'],np.eye(4),atol=1e-14)
+        a=CAD['wrist_registration'];self.assertGreater(a['matching_vertices'],100)
+        self.assertLess(a['matching_vertex_max_mm'],.001)
+        self.assertLess(a['max_sampled_penetration_mm'],.11)
+        # This model intentionally must not claim mathematically zero interference.
+        self.assertGreater(a['max_sampled_penetration_mm'],.09)
+
+    def test_every_mating_candidate_independently(self):
+        self.assertEqual(len(CAD['candidates']),12)
+        for c in CAD['candidates']:
+            T=np.array(c['T_clamp_holder']);p=np.array(c['holder_hole_centers_native_mm'])
+            mapped=p@T[:3,:3].T+1000*T[:3,3]
+            target=np.array(c['clamp_hole_centers_native_mm'])
+            error=np.linalg.norm(mapped[:,None]-target[None,:],axis=2)
+            self.assertLess(error.min(1).max(),.0001)
+            np.testing.assert_allclose(T[:3,:3].T@T[:3,:3],np.eye(3),atol=1e-10)
+            self.assertAlmostEqual(np.linalg.det(T[:3,:3]),1,places=10)
+            self.assertEqual(c['clamp_diameter_mm'],3.6)
+            self.assertEqual(c['holder_diameter_mm'],3.4)
+
+    def test_sphere_center_formula_and_rb_origin(self):
+        cfg=yaml.safe_load((ROOT/'config/bracket_mount.yaml').read_text());T=np.array(CAD['T_wrist_holder'])
+        centers=[]
+        for m in CAD['markers'].values():
+            h=cfg['marker_base_height_mm']+cfg['marker_diameter_mm']/2+cfg['marker_center_correction_mm']
+            p=(np.array(m['seat_holder_mm'])+h*np.array(m['axis_holder']))*.001
+            expected=T[:3,:3]@p+T[:3,3]
+            np.testing.assert_allclose(expected,m['center_wrist_m'],atol=1e-14);centers.append(expected)
+        _,offset=read_offset(ROOT/'config/tcp_marker_offset_wuji2.yaml')
+        np.testing.assert_allclose(offset[:3,3],np.mean(centers,0),atol=1e-14)
+        self.assertGreater(np.linalg.svd(centers-np.mean(centers,0),compute_uv=False)[-1],.009)
+        self.assertEqual(len(set(round(d,5) for d in CAD['pair_distances_mm'].values())),6)
+        np.testing.assert_allclose(sorted(CAD['pair_distances_mm'].values()),sorted([40,55,np.sqrt(4150),np.sqrt(4625),np.sqrt(4550),np.sqrt(1125)]),atol=1e-10)
+
+    def test_mass_properties_in_both_urdfs(self):
+        for filename in ('H2_wuji_hand2.urdf','H2_wuji_hand2_rigid.urdf'):
+            tree=URDFTree(ROOT/'assets/h2_wuji2'/filename)
+            for n,p in CAD['parts'].items():
+                m,c,I=tree.inertias[n]
+                self.assertAlmostEqual(m,p['volume_mm3']*1.24e-6,places=12)
+                np.testing.assert_allclose(c,p['com_m'],atol=1e-14)
+                np.testing.assert_allclose(I,p['inertia_com_kg_m2'],atol=1e-14)
+                self.assertTrue((np.linalg.eigvalsh(I)>0).all())
+            self.assertGreater(tree.aggregate('right_wrist_yaw_link')[0],.75)
+
+    def test_batched_clearance_against_scalar_sat(self):
+        from h2_control.model import ArmKinematics
+        from h2_control.geometry import SafetyGeometry,box_gap
+        geo=SafetyGeometry(ArmKinematics())
+        for q in np.random.default_rng(49).uniform(-.3,.3,(3,7)):
+            boxes=geo.moving_boxes(q)
+            gaps=[box_gap(b,s) for i,_,b in boxes for n,s in zip(geo.body_names,geo.static) if not(i<2 and n=='torso_link')]
+            gaps += [box_gap(b,c) for i,_,b in boxes for j,_,c in boxes if (i<=2 and j>=5) or (i==3 and j==6)]
+            self.assertAlmostEqual(geo.clearance(q),min(gaps),places=12)
+
+    def test_optical_ray_hole_and_finite_segment(self):
+        # A square on x=0; rays outside or ending before it must remain clear.
+        tri=np.array([[[0,-1,-1],[0,1,-1],[0,1,1]],[[0,-1,-1],[0,1,1],[0,-1,1]]])
+        self.assertTrue(ray_triangles(np.array([-2,0,0]),np.array([2,0,0]),tri))
+        self.assertFalse(ray_triangles(np.array([-2,2,0]),np.array([2,2,0]),tri))
+        self.assertFalse(ray_triangles(np.array([-2,0,0]),np.array([-1,0,0]),tri))
+
+@unittest.skipUnless(importlib.util.find_spec('OCP'),'STEP parser is venv-only')
+class BRepTests(unittest.TestCase):
+    def test_exact_brep_mass_and_hole_sections(self):
+        from parse_bracket_cad import read_step,extract,holes,FILES
+        for k,filename in FILES.items():
+            props,faces,mesh=extract(read_step(ROOT/'assets/bracket_cad'/filename))
+            self.assertAlmostEqual(props['volume_mm3'],CAD['parts'][k]['volume_mm3'],places=7)
+            np.testing.assert_allclose(props['com_native_mm'],CAD['parts'][k]['com_native_mm'],atol=1e-10)
+            h=holes(faces)
+            if k=='marker_holder':
+                seats=[x for x in h if abs(x['diameter_mm']-2.4)<1e-6]
+                fixing=[x for x in h if abs(x['diameter_mm']-3.4)<1e-6]
+                self.assertEqual(len(seats),4);self.assertEqual(len(fixing),4)
+                np.testing.assert_allclose([x['depth_mm'] for x in fixing],5,atol=1e-10)
+                measured=np.array([x['axis_point_mm'] for x in fixing])
+                for c in CAD['candidates']:
+                    source=np.array(c['holder_hole_centers_native_mm'])
+                    distances=np.linalg.norm(source[:,None]-measured[None,:],axis=2)
+                    self.assertLess(distances.min(1).max(),1e-9)
+                    self.assertEqual(len(set(distances.argmin(1))),4)
+
+@unittest.skipUnless(importlib.util.find_spec('mujoco'),'MuJoCo is venv-only')
+class ViewerTests(unittest.TestCase):
+    def test_real_headless_png_and_mp4(self):
+        from PIL import Image
+        import imageio.v2 as imageio
+        with tempfile.TemporaryDirectory() as temp:
+            png=Path(temp)/'frame.png';mp4=Path(temp)/'clip.mp4'
+            env=dict(os.environ,MUJOCO_GL='egl');env.pop('DISPLAY',None)
+            r=subprocess.run([sys.executable,str(ROOT/'scripts/view_sim.py'),'--stage','demo','--snapshot',str(png),'--record',str(mp4),'--duration','.3','--width','640','--height','480','--fps','10'],env=env,cwd=ROOT,capture_output=True,text=True,timeout=90)
+            self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+            self.assertNotIn('warning',r.stderr.lower())
+            a=np.asarray(Image.open(png));self.assertEqual(a.shape,(480,640,3));self.assertGreater(a.std(),15)
+            reader=imageio.get_reader(mp4);frame=reader.get_data(0);reader.close()
+            self.assertEqual(frame.shape,(480,640,3));self.assertGreater(mp4.stat().st_size,5000)
+
+    def test_scene_frames_and_same_gravity_as_analytic(self):
+        import mujoco
+        from h2_control.model import ArmKinematics
+        m=mujoco.MjModel.from_xml_path(str(ROOT/'sim/generated/h2_right_arm_wuji2.xml'));d=mujoco.MjData(m)
+        arm=ArmKinematics();q=np.array([-.7,-.5,.2,.4,-.3,.1,.4]);d.qpos[:]=q;mujoco.mj_forward(m,d)
+        np.testing.assert_allclose(d.qfrc_bias,arm.gravity(q),atol=1e-12)
+        for name in ('head_pitch_link','left_hand_link','wrist_clamp','marker_holder'):self.assertGreater(m.body(name).id,0)
+        self.assertEqual(m.nq,7)
+        T=arm.fk(q)
+        for name,p in CAD['markers'].items():
+            expected=T[:3,:3]@p['center_wrist_m']+T[:3,3]
+            np.testing.assert_allclose(d.xpos[m.body('marker_'+name).id],expected,atol=1e-12)
+
+if __name__=='__main__':unittest.main()

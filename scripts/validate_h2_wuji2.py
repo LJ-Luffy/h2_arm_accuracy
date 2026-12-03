@@ -90,7 +90,7 @@ def validate(samples=100):
         for name,limit in limits.items():assert errors[name]<limit,(name,errors[name],limit)
         assert not warnings,warnings
         return dict(mujoco_version=mujoco.__version__,random_samples=samples,seed=20261203,max_errors=errors,
-                    hand_mass_kg=official_mass,attached_load_mass_kg=mass,model_mass_including_fixed_torso_kg=float(sum(models[0].body_mass)),
+                    hand_mass_kg=official_mass,attached_load_mass_kg=URDFTree(ROOT/'assets/h2_wuji2/H2_wuji_hand2.urdf').aggregate('right_wrist_yaw_link')[0]-URDFTree(ROOT/'assets/h2_wuji2/H2_wuji_hand2.urdf').inertias['right_wrist_yaw_link'][0],model_mass_including_fixed_torso_kg=float(sum(models[0].body_mass)),
                     arm_and_hand_mass_excluding_fixed_torso_kg=float(sum(models[0].body_mass)-models[0].body_mass[models[0].body('torso_link').id]),
                     free_fall_0_1s_displacement_rad=free_fall,hold_5s_error_rad=hold,warnings=warnings)
     finally:mujoco.set_mju_user_warning(None)

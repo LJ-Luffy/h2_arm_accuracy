@@ -1,3 +1,5 @@
+# 2026-12-04: 真实 STEP 附件 + Wuji 直装重新校核；重力前馈自动读取更新的 URDF 惯量。
+# 名义腕端附件总质量 0.750706632 kg（不含官方手腕）；增益保留，闭环证据见 docs/benchmarks/step_assembly.json。
 # 阶段 B 仿真候选；数值由 tune_and_benchmark_sim.py 验证，非厂家实机整定值。
 # 顺序：肩 pitch/roll/yaw、肘、腕 roll/pitch/yaw；单位 rad、s、N·m。
 tcp_link: right_wrist_yaw_link
