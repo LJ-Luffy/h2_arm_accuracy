@@ -1,0 +1,235 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="H2_wuji_hand2_full">
+  <compiler angle="radian" inertiafromgeom="false" fusestatic="false" />
+  <option timestep="0.001" gravity="0 0 -9.81" integrator="implicitfast" solver="Newton" iterations="100" tolerance="1e-12" />
+  <default>
+    <joint damping="0" armature="0" frictionloss="0" />
+    <geom contype="1" conaffinity="2" friction="0.8 0.005 0.0001" density="0" rgba="0.4 0.5 0.6 1" />
+  </default>
+  <asset />
+  <worldbody>
+    <light pos="0 -1 2" dir="0 0 -1" />
+    <body name="torso_link" pos="0 0 0" quat="1 0 0 0">
+      <inertial mass="18.532" pos="0.0074042099999999996 0.0062804499999999999 0.21557476" fullinertia="0.28724317999999999 0.26211219000000002 0.094198309999999993 0.0009898000000000001 0.00314913 -0.01080762" />
+      <geom name="torso_link_collision" type="box" pos="-0.00061348453164100647 0 0.2215006765909493" size="0.097946379333734512 0.12752339243888855 0.23350067762658" group="0" rgba="0.65 0.72 0.78 1" />
+      <body name="right_shoulder_pitch_link" pos="0.0030848 -0.11 0.36008000000000001" quat="0.99095911342767096 -0.13416421100518688 0 0">
+        <inertial mass="1.1927000000000001" pos="-0.0027813999999999998 -0.050393 -0.023914000000000001" fullinertia="0.0017478999999999999 0.0014061 0.0010767000000000001 -2.1440000000000001e-05 -1.982e-05 -0.00035139999999999998" />
+        <joint name="right_shoulder_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-2.618 1.833" actuatorfrclimited="true" actuatorfrcrange="-130 130" />
+        <geom name="right_shoulder_pitch_link_collision" type="box" pos="-0.0016229208558797836 -0.050013490073668621 -0.013028567656874657" size="0.052113750949501991 0.050013519771111348 0.066925631836056709" group="0" rgba="0.65 0.72 0.78 1" />
+        <body name="right_shoulder_roll_link" pos="-0.0032074 -0.059937999999999998 -0.039864999999999998" quat="0.99095911342767096 0.13416421100518688 0 0">
+          <inertial mass="1.1098214200000001" pos="-0.00126782 -0.0039981000000000001 -0.066526080000000001" fullinertia="0.0017650999999999999 0.00193757 0.0010644599999999999 -6.2500000000000003e-06 -7.0199999999999997e-06 -2.2920000000000001e-05" />
+          <joint name="right_shoulder_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-2.494 0.517" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+          <geom name="right_shoulder_roll_link_collision" type="box" pos="-0.0010911896824836731 -0.0005425475537776947 -0.029655549675226212" size="0.043076131492853165 0.043544847518205643 0.074556712061166763" group="0" rgba="0.65 0.72 0.78 1" />
+          <body name="right_shoulder_yaw_link" pos="-0.0025601 -0.0036752 -0.10421" quat="1 0 0 0">
+            <inertial mass="0.35274186000000002" pos="0.00266059 -0.012345149999999999 -0.059623370000000002" fullinertia="0.00084579999999999996 0.00084389000000000003 0.00034963000000000003 2.6930000000000001e-05 6.6639999999999999e-05 -0.00017029999999999999" />
+            <joint name="right_shoulder_yaw_joint" type="hinge" axis="0 0 1" limited="true" range="-2.618 2.618" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+            <geom name="right_shoulder_yaw_link_collision" type="box" pos="0.0069119501858949661 -0.00099444016814231873 -0.083711241837590933" size="0.04709288664162159 0.040226828306913376 0.081569323781877756" group="0" rgba="0.65 0.72 0.78 1" />
+            <body name="right_elbow_link" pos="0.016655 -0.022110000000000001 -0.12792000000000001" quat="1 0 0 0">
+              <inertial mass="1.7061723" pos="0.050678380000000002 0.02161708 -0.0067233800000000002" fullinertia="0.0012044499999999999 0.0052174400000000003 0.0051393300000000001 2.7370000000000001e-05 0.00058525000000000005 -9.6500000000000008e-06" />
+              <joint name="right_elbow_joint" type="hinge" axis="0 1 0" limited="true" range="-0.986 3.071" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+              <geom name="right_elbow_link_collision" type="box" pos="0.045186500996351242 0.022512750700116158 -0.0057277493178844452" size="0.084131721407175064 0.040225652977824211 0.044630721211433411" group="0" rgba="0.65 0.72 0.78 1" />
+              <body name="right_wrist_roll_link" pos="0.13119 0.021496999999999999 -0.013769" quat="1 0 0 0">
+                <inertial mass="0.77426501000000003" pos="0.03591366 0.00155865 0.00014187" fullinertia="0.00065477000000000005 0.00063944000000000002 0.00071586000000000002 -1.2310000000000001e-05 5.5000000000000003e-07 2.6199999999999999e-06" />
+                <joint name="right_wrist_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-2.618 2.618" actuatorfrclimited="true" actuatorfrcrange="-60 60" />
+                <geom name="right_wrist_roll_link_collision" type="box" pos="0.046456542262603762 -6.6999346017837524e-06 -9.8720192909240723e-08" size="0.046561266830394743 0.040514631196856499 0.036927493289113045" group="0" rgba="0.65 0.72 0.78 1" />
+                <body name="right_wrist_pitch_link" pos="0.079006999999999994 -0.031144000000000002 0.00145104" quat="1 0 0 0">
+                  <inertial mass="0.61583659000000002" pos="0.02410006 0.031752320000000001 0.00131986" fullinertia="0.00040172 0.00041849999999999998 0.00041927000000000002 9.6299999999999993e-06 3.9999999999999998e-06 9.4e-07" />
+                  <joint name="right_wrist_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-0.576 0.576" actuatorfrclimited="true" actuatorfrcrange="-10 10" />
+                  <geom name="right_wrist_pitch_link_collision" type="box" pos="0.06219599861651659 0.031019771471619606 -0.00052489340305328369" size="0.03617278765887022 0.035063533112406731 0.031463079154491425" group="0" rgba="0.65 0.72 0.78 1" />
+                  <body name="right_wrist_yaw_link" pos="0.02827 0.031045 -0.0016247" quat="1 0 0 0">
+                    <inertial mass="0.19722487" pos="0.027445480000000001 -8.7600000000000008e-06 0.0023640599999999999" fullinertia="0.00021241000000000001 0.00025742000000000001 0.00016802000000000001 5.9999999999999995e-08 7.2099999999999996e-06 -1.9000000000000001e-07" />
+                    <joint name="right_wrist_yaw_joint" type="hinge" axis="0 0 1" limited="true" range="-1.22 1.22" actuatorfrclimited="true" actuatorfrcrange="-10 10" />
+                    <geom name="right_wrist_yaw_link_collision" type="box" pos="0.0099473148584365845 1.7764046788215637e-05 0.00018884614109992981" size="0.044585362076759338 0.0296141617000103 0.038465224206447601" group="0" rgba="0.65 0.72 0.78 1" />
+                    <site name="right_wrist_yaw_link_frame" size="0.002" rgba="0.1 0.8 0.8 1" />
+                    <body name="r_mount" pos="0.063241249999999999 0 -0.00017221000000000001" quat="0.70710678118654768 0 -0.70710678118654746 0">
+                      <inertial mass="0.069000000000000006" pos="-0.00285188763664046 -0.00108477074106911 -0.0169638064253376" fullinertia="1.8832874572615e-05 2.5150940711440001e-05 2.4073256585562301e-05 -4.8880420333044903e-07 -3.6137672469270602e-06 -6.1791350675009502e-07" />
+                      <geom name="r_mount_collision" type="box" pos="-0.00070487335324287415 -2.514570951461792e-08 -0.020915989607769303" size="0.030685458332300186 0.02998089324682951 0.020915988057655044" group="0" rgba="0.12 0.18 0.24 1" />
+                      <site name="r_mount_frame" size="0.002" rgba="0.1 0.8 0.8 1" />
+                      <body name="r_wrist" pos="0.00300045189842331 0 -0.028498280851182198" quat="0.99999999996663225 0 0 8.1691792291062378e-06">
+                        <inertial mass="0.23230000000000001" pos="-0.00231824201091693 -0.0032256776247323099 -0.036421313787916999" fullinertia="9.1728792851113403e-05 0.00014930760616801999 8.0144895878510195e-05 -3.43522539399019e-07 5.1445205227803496e-06 -6.6318695761038197e-06" />
+                        <geom name="r_wrist_collision" type="box" pos="-0.0052440296858549118 -0.0004384191706776619 -0.037495037307962775" size="0.038614487275481224 0.018061489798128605 0.04349172324873507" group="0" rgba="0.12 0.18 0.24 1" />
+                        <site name="r_wrist_frame" size="0.002" rgba="0.1 0.8 0.8 1" />
+                        <body name="r_thumb_proximal" pos="0.017734422541207599 0.0084376851064406604 -0.015892193221956102" quat="-0.61767419022405168 0.065263382882951235 0.73022075428610522 -0.28459960575441245">
+                          <inertial mass="0.010999999999999999" pos="-0.00047806637647191498 -0.00099925312418023106 -0.0072441706497074401" fullinertia="7.9260725106224303e-07 7.69520334700604e-07 6.6586174041823403e-07 -1.44833323138464e-09 7.2080267407974197e-08 3.3697031013478201e-08" />
+                          <joint name="r_thumb_cmc_flex" type="hinge" axis="1 0 0" limited="true" range="-1.1870 1.2910" actuatorfrclimited="true" actuatorfrcrange="-0.59999999999999998 0.59999999999999998" />
+                          <geom name="r_thumb_proximal_collision" type="box" pos="-1.1641532182693481e-08 -0.00094200624153017998 -0.0079559653531759977" size="0.0080000120215117931 0.0095784994773566723 0.014955713646486402" group="0" rgba="0.85 0.52 0.17 1" />
+                          <body name="r_thumb_proximal_abd" pos="0.00024787788036476099 -0.00053658260666272805 -0.0147535410912521" quat="0.93471093200828048 0.091929774445949408 0.34251770045289709 -0.023366964522329395">
+                            <inertial mass="0.033599999999999998" pos="-0.00016055634635629199 -0.00031209751811345102 -0.0130904520565709" fullinertia="4.0519293278384299e-06 4.1215553268524501e-06 1.2816694103914399e-06 -5.47866155247382e-08 -1.0028809529099899e-07 2.6411399000684401e-08" />
+                            <joint name="r_thumb_cmc_abd" type="hinge" axis="0 1 0" limited="true" range="-1.4840 0.6980" actuatorfrclimited="true" actuatorfrcrange="-0.59999999999999998 0.59999999999999998" />
+                            <geom name="r_thumb_proximal_abd_collision" type="box" pos="-5.7979952543973923e-05 -2.1350104361772537e-05 -0.016547359060496092" size="0.010501606855541468 0.010182267520576715 0.023547359276562929" group="0" rgba="0.85 0.52 0.17 1" />
+                            <body name="r_thumb_middle" pos="-4.2009104336743201e-05 -2.67626611737126e-05 -0.0324956422128884" quat="0.95913609965418345 -0.012205970159077135 0.041876786488491607 0.27956267881466773">
+                              <inertial mass="0.038100000000000002" pos="3.9929093619565303e-05 8.7384804313907593e-09 -0.0174991313359062" fullinertia="6.3870755000126503e-06 6.3600029234388696e-06 1.2898319626301301e-06 -1.32237177206875e-12 -2.0622901587926201e-07 -1.3740659367561701e-11" />
+                              <joint name="r_thumb_mcp" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                              <geom name="r_thumb_middle_collision" type="box" pos="4.9999915063381195e-05 0 -0.017499682027846575" size="0.008934379555284977 0.008999999612569809 0.024435985367745161" group="0" rgba="0.85 0.52 0.17 1" />
+                              <body name="r_thumb_distal" pos="5.0000000007599501e-05 0 -0.035000000000000003" quat="1 0 0 0">
+                                <inertial mass="0.0057000000000000002" pos="0.00092508348174474202 -0.0034077549917962201 -0.0089985284372426696" fullinertia="5.4263995588358304e-07 6.1479949369631104e-07 2.25402987818521e-07 -1.8191971766805999e-08 -4.7645052222265599e-08 -1.1969936419781699e-07" />
+                                <joint name="r_thumb_ip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                                <geom name="r_thumb_distal_collision" type="box" pos="3.3574178814888e-07 -0.00075032981112599373 -0.011564116925001144" size="0.0084308204241096973 0.0077324141748249531 0.018555622547864914" group="0" rgba="0.85 0.52 0.17 1" />
+                                <body name="r_thumb_tip" pos="0.00044188568305791903 -0.00147203036358468 -0.029867173530018401" quat="0.99969882512104857 -0.024540966802372818 0 0">
+                                  <geom name="r_thumb_tip_collision" type="box" pos="-0.0004413193091750145 0.0018993951380252838 0.018160360108595341" size="0.0098862964659929276 0.010015347972512245 0.01874306594254449" group="0" rgba="0.85 0.52 0.17 1" />
+                                </body>
+                                <body name="r_thumb_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                  <inertial mass="0.0060000000000000001" pos="4.0278821470065304e-06 0.00146056672444417 -0.016777720184499498" fullinertia="3.03770281954395e-07 3.6337170219515299e-07 2.3997010950496401e-07 1.7895835425228399e-11 -2.44536524584216e-10 -4.6223907788775501e-08" />
+                                  <geom name="r_thumb_tip_sensor_frame_collision" type="box" pos="5.6624412536621094e-07 0.0018172126729041338 -0.017434475477784872" size="0.0098862964659929276 0.0096214411314576864 0.012781205121427774" group="0" rgba="0.85 0.52 0.17 1" />
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                        <body name="r_index_finger_proximal" pos="0.024917912684049501 -0.00302554494862312 -0.069205049811517705" quat="0.99501198099666488 -0.017175795519183239 -0.08551199833745339 0.048413302528449539">
+                          <inertial mass="0.011599999999999999" pos="0.00086783390275672802 -0.0016268255030962499 -0.0071562711360259601" fullinertia="9.1637006494153796e-07 8.9084624164197795e-07 7.5303532031375005e-07 -1.8149436446493701e-08 -6.3793970680651105e-08 -1.7043699959504001e-08" />
+                          <joint name="r_index_finger_mcp_flex" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-2 2" />
+                          <geom name="r_index_finger_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="0" rgba="0.65 0.72 0.78 1" />
+                          <body name="r_index_finger_proximal_abd" pos="0 -0.00120000000279585 -0.014499999977032401" quat="1 0 0 0">
+                            <inertial mass="0.0339" pos="-1.5052515195664499e-07 5.6723112189526799e-08 -0.018799489407051999" fullinertia="7.0141106843017196e-06 7.0139419194946401e-06 9.1467835442475404e-07 2.5579377720904499e-10 1.7531345077007899e-11 -2.2089438197728201e-10" />
+                            <joint name="r_index_finger_mcp_abd" type="hinge" axis="0 1 0" limited="true" range="-0.6980 0.6980" actuatorfrclimited="true" actuatorfrcrange="-0.20000000000000001 0.20000000000000001" />
+                            <geom name="r_index_finger_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.018799999263137579" size="0.0075000000651925802 0.0074999998323619366 0.025799999479204416" group="0" rgba="0.65 0.72 0.78 1" />
+                            <body name="r_index_finger_middle" pos="0 0 -0.037600000022429199" quat="1 0 0 0">
+                              <inertial mass="0.0212" pos="4.2133630140211302e-08 -0.00024773939771557003 -0.019036204668411098" fullinertia="2.4052577834902499e-06 2.4762556568318799e-06 6.5420954887278702e-07 5.7406825875619703e-11 -1.7325361171178501e-11 5.5706364957131699e-08" />
+                              <joint name="r_index_finger_pip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 2.0940" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                              <geom name="r_index_finger_middle_collision" type="box" pos="0 0 -0.014721566345542669" size="0.0080000003799796104 0.0074999998323619366 0.021721566561609507" group="0" rgba="0.65 0.72 0.78 1" />
+                              <body name="r_index_finger_distal" pos="0 0 -0.029499999999999998" quat="1 0 0 0">
+                                <inertial mass="0.0048999999999999998" pos="4.4072020369059698e-05 -0.0027448858215823801 -0.0071887960076955602" fullinertia="3.6416986217498e-07 4.3886169229414198e-07 1.9984873749728799e-07 5.1784724587493205e-10 1.6869592827989999e-09 -7.9276392487840202e-08" />
+                                <joint name="r_index_finger_dip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                                <geom name="r_index_finger_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00045710406266152859 -0.0095198235940188169" size="0.0079999999143183231 0.0074569995049387217 0.01651971903629601" group="0" rgba="0.65 0.72 0.78 1" />
+                                <body name="r_index_finger_tip" pos="-3.3536590039628903e-05 0.00013760069173240899 -0.024594606766838702" quat="0.99999600522100984 0.0028265777933934215 0 0">
+                                  <geom name="r_index_finger_tip_collision" type="box" pos="3.3536460250616074e-05 0.00071664014831185341 0.015095650509465486" size="0.0079999999143183231 0.0086557655595242977 0.016499341174494475" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                                <body name="r_index_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                  <inertial mass="0.0028999999999999998" pos="-1.14914876077495e-07 0.0011618663742050501 -0.0149690623133675" fullinertia="9.6777708967769296e-08 1.08153895598419e-07 7.2227104016601299e-08 7.3876441147139798e-13 -4.69054604595801e-12 -2.02776159535825e-08" />
+                                  <geom name="r_index_finger_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.0012751820031553507 -0.015413288725540042" size="0.0078956396318972111 0.0081405516248196363 0.010354505153372884" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                        <body name="r_middle_finger_proximal" pos="0.0033481550157600198 -0.0080030476877903708 -0.073846919495491506" quat="0.99979910421541707 -0.016947153921683961 -0.010688590813038242 -0.00054700131223731064">
+                          <inertial mass="0.011599999999999999" pos="0.00086783390275672802 -0.0016268255030962499 -0.0071562711360259601" fullinertia="9.1637006494153796e-07 8.9084624164197795e-07 7.5303532031375005e-07 -1.8149436446493701e-08 -6.3793970680651105e-08 -1.7043699959504001e-08" />
+                          <joint name="r_middle_finger_mcp_flex" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-2 2" />
+                          <geom name="r_middle_finger_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="0" rgba="0.65 0.72 0.78 1" />
+                          <body name="r_middle_finger_proximal_abd" pos="0 -0.00120000000279585 -0.014499999977032401" quat="1 0 0 0">
+                            <inertial mass="0.0339" pos="-1.50525151956801e-07 5.6723112189493103e-08 -0.018799489407051999" fullinertia="7.0141106843017196e-06 7.0139419194946401e-06 9.1467835442475404e-07 2.5579377720904302e-10 1.7531345077050101e-11 -2.2089438197731099e-10" />
+                            <joint name="r_middle_finger_mcp_abd" type="hinge" axis="0 1 0" limited="true" range="-0.6980 0.6980" actuatorfrclimited="true" actuatorfrcrange="-0.20000000000000001 0.20000000000000001" />
+                            <geom name="r_middle_finger_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.018799999263137579" size="0.0075000000651925802 0.0074999998323619366 0.025799999479204416" group="0" rgba="0.65 0.72 0.78 1" />
+                            <body name="r_middle_finger_middle" pos="0 0 -0.037600000022429102" quat="1 0 0 0">
+                              <inertial mass="0.0212" pos="4.2133630140333103e-08 -0.00024773939771557003 -0.019036204668411098" fullinertia="2.4052577834902499e-06 2.4762556568318799e-06 6.5420954887278702e-07 5.7406825875617099e-11 -1.7325361171229599e-11 5.5706364957131699e-08" />
+                              <joint name="r_middle_finger_pip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 2.0940" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                              <geom name="r_middle_finger_middle_collision" type="box" pos="0 0 -0.014721566345542669" size="0.0080000003799796104 0.0074999998323619366 0.021721566561609507" group="0" rgba="0.65 0.72 0.78 1" />
+                              <body name="r_middle_finger_distal" pos="0 0 -0.029500000000000099" quat="1 0 0 0">
+                                <inertial mass="0.0048999999999999998" pos="4.4072020369059698e-05 -0.0027448858215823801 -0.0071887960076955602" fullinertia="3.6416986217498e-07 4.3886169229414198e-07 1.9984873749728799e-07 5.1784724587493205e-10 1.6869592827989999e-09 -7.9276392487840202e-08" />
+                                <joint name="r_middle_finger_dip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                                <geom name="r_middle_finger_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00045710406266152859 -0.0095198235940188169" size="0.0079999999143183231 0.0074569995049387217 0.01651971903629601" group="0" rgba="0.65 0.72 0.78 1" />
+                                <body name="r_middle_finger_tip" pos="-3.3536590039587297e-05 0.00013760069173251999 -0.024594606766838799" quat="0.99999600522100984 0.0028265777933932815 0 0">
+                                  <geom name="r_middle_finger_tip_collision" type="box" pos="3.3536460250616074e-05 0.00071664014831185341 0.015095650509465486" size="0.0079999999143183231 0.0086557655595242977 0.016499341174494475" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                                <body name="r_middle_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                  <inertial mass="0.0028999999999999998" pos="-1.14914876077495e-07 0.0011618663742050501 -0.0149690623133675" fullinertia="9.6777708967769296e-08 1.08153895598419e-07 7.2227104016601299e-08 7.3876441147139798e-13 -4.69054604595801e-12 -2.02776159535825e-08" />
+                                  <geom name="r_middle_finger_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.0012751820031553507 -0.015413288725540042" size="0.0078956396318972111 0.0081405516248196363 0.010354505153372884" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                        <body name="r_ring_finger_proximal" pos="-0.017612921851220299 -0.0052926258865646503 -0.066007006850024003" quat="0.99791703042756519 -0.0053408164650016535 0.054824130746065458 -0.033576639945882121">
+                          <inertial mass="0.011599999999999999" pos="0.00086783390275672802 -0.0016268255030962499 -0.0071562711360259696" fullinertia="9.1637006494153796e-07 8.9084624164197795e-07 7.5303532031375005e-07 -1.8149436446493701e-08 -6.3793970680651198e-08 -1.7043699959503901e-08" />
+                          <joint name="r_ring_finger_mcp_flex" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-2 2" />
+                          <geom name="r_ring_finger_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="0" rgba="0.65 0.72 0.78 1" />
+                          <body name="r_ring_finger_proximal_abd" pos="0 -0.00120000000279585 -0.014499999977032401" quat="1 0 0 0">
+                            <inertial mass="0.0339" pos="-1.5052515195653101e-07 5.67231121895141e-08 -0.018799489407051999" fullinertia="7.0141106843017196e-06 7.0139419194946401e-06 9.1467835442475404e-07 2.55793777209044e-10 1.7531345076935401e-11 -2.2089438197738099e-10" />
+                            <joint name="r_ring_finger_mcp_abd" type="hinge" axis="0 1 0" limited="true" range="-0.6980 0.6980" actuatorfrclimited="true" actuatorfrcrange="-0.20000000000000001 0.20000000000000001" />
+                            <geom name="r_ring_finger_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.018799999263137579" size="0.0075000000651925802 0.0074999998323619366 0.025799999479204416" group="0" rgba="0.65 0.72 0.78 1" />
+                            <body name="r_ring_finger_middle" pos="0 0 -0.037600000022429199" quat="1 0 0 0">
+                              <inertial mass="0.0212" pos="4.2133630140366998e-08 -0.00024773939771557003 -0.019036204668411098" fullinertia="2.4052577834902499e-06 2.4762556568318799e-06 6.5420954887278702e-07 5.7406825875618701e-11 -1.73253611712381e-11 5.5706364957131699e-08" />
+                              <joint name="r_ring_finger_pip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 2.0940" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                              <geom name="r_ring_finger_middle_collision" type="box" pos="0 0 -0.014721566345542669" size="0.0080000003799796104 0.0074999998323619366 0.021721566561609507" group="0" rgba="0.65 0.72 0.78 1" />
+                              <body name="r_ring_finger_distal" pos="0 0 -0.029499999999999998" quat="1 0 0 0">
+                                <inertial mass="0.0048999999999999998" pos="4.4072020369059698e-05 -0.0027448858215823801 -0.0071887960076955602" fullinertia="3.6416986217498e-07 4.3886169229414198e-07 1.9984873749728799e-07 5.1784724587493205e-10 1.6869592827989999e-09 -7.9276392487840202e-08" />
+                                <joint name="r_ring_finger_dip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                                <geom name="r_ring_finger_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00045710406266152859 -0.0095198235940188169" size="0.0079999999143183231 0.0074569995049387217 0.01651971903629601" group="0" rgba="0.65 0.72 0.78 1" />
+                                <body name="r_ring_finger_tip" pos="-3.3536590039635903e-05 0.00013760069173213201 -0.024594606766838899" quat="0.99999600522100984 0.0028265777933933213 0 0">
+                                  <geom name="r_ring_finger_tip_collision" type="box" pos="3.3536460250616074e-05 0.00071664014831185341 0.015095650509465486" size="0.0079999999143183231 0.0086557655595242977 0.016499341174494475" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                                <body name="r_ring_finger_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                  <inertial mass="0.0028999999999999998" pos="-1.14914876077495e-07 0.0011618663742050501 -0.0149690623133675" fullinertia="9.6777708967769296e-08 1.08153895598419e-07 7.2227104016601299e-08 7.3876441147139798e-13 -4.69054604595801e-12 -2.02776159535825e-08" />
+                                  <geom name="r_ring_finger_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.0012751820031553507 -0.015413288725540042" size="0.0078956396318972111 0.0081405516248196363 0.010354505153372884" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                        <body name="r_pinky_proximal" pos="-0.035537928767278799 -0.00043316669351894899 -0.056479539137559001" quat="0.99188350790494251 -0.0052871466236929935 0.10874517330533007 -0.065678307754988924">
+                          <inertial mass="0.011599999999999999" pos="0.00088230959965443696 -0.00163613009384075 -0.00715369554811272" fullinertia="9.1749066586192296e-07 8.9125374667152102e-07 7.5272019664043505e-07 -1.8751046688640398e-08 -6.3887443857235804e-08 -1.7014481091228599e-08" />
+                          <joint name="r_pinky_mcp_flex" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-2 2" />
+                          <geom name="r_pinky_proximal_collision" type="box" pos="0 -0.0012000000569969416 -0.0072089002933353186" size="0.0082000000402331352 0.008299999637529254 0.01429110043682158" group="0" rgba="0.65 0.72 0.78 1" />
+                          <body name="r_pinky_proximal_abd" pos="0 -0.0012000000027951299 -0.014499999982221101" quat="1 0 0 0">
+                            <inertial mass="0.0304" pos="1.1601351050420701e-06 -4.0742040153771801e-07 -0.016784924939746398" fullinertia="5.3787214866430099e-06 5.3795821683635201e-06 8.1780125692234099e-07 1.14460304258769e-10 -1.08618143120956e-10 -2.5289422122168401e-10" />
+                            <joint name="r_pinky_mcp_abd" type="hinge" axis="0 1 0" limited="true" range="-0.6980 0.6980" actuatorfrclimited="true" actuatorfrcrange="-0.20000000000000001 0.20000000000000001" />
+                            <geom name="r_pinky_proximal_abd_collision" type="box" pos="-2.3283064365386963e-10 0 -0.016799999866634607" size="0.0075000000651925802 0.0074999998323619366 0.023743131663650274" group="0" rgba="0.65 0.72 0.78 1" />
+                            <body name="r_pinky_middle" pos="0 0 -0.033600000023895203" quat="1 0 0 0">
+                              <inertial mass="0.018800000000000001" pos="-1.2755016558044599e-07 -0.000264376854134284 -0.017885816639256001" fullinertia="1.9868643510084999e-06 2.0583396301241901e-06 5.8649492932346403e-07 1.4700029999412301e-11 2.22152736614667e-11 4.7036485681804498e-08" />
+                              <joint name="r_pinky_pip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 2.0940" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                              <geom name="r_pinky_middle_collision" type="box" pos="0 0 -0.0137500015553087" size="0.0080000003799796104 0.0074999998323619366 0.02075000130571425" group="0" rgba="0.65 0.72 0.78 1" />
+                              <body name="r_pinky_distal" pos="0 0 -0.027499999969827601" quat="1 0 0 0">
+                                <inertial mass="0.0048999999999999998" pos="4.4072018913410999e-05 -0.0029288851043265201 -0.0071158147558408897" fullinertia="3.6416986427199101e-07 4.3462667912841998e-07 2.0408375171803601e-07 5.6106819231671401e-10 1.6730811286722201e-09 -8.5317258278240706e-08" />
+                                <joint name="r_pinky_dip" type="hinge" axis="1 0 0" limited="true" range="-1.0470 1.5700" actuatorfrclimited="true" actuatorfrcrange="-0.29999999999999999 0.29999999999999999" />
+                                <geom name="r_pinky_distal_collision" type="box" pos="-4.6566128730773926e-10 -0.00051838322542607784 -0.0094251411501318216" size="0.0079999999143183231 0.0075169478077441454 0.016423705732449889" group="0" rgba="0.65 0.72 0.78 1" />
+                                <body name="r_pinky_tip" pos="-3.35366128460107e-05 -0.00049505777700137299 -0.024590008819878498" quat="0.99994964335542913 -0.010035474744622941 0 0">
+                                  <geom name="r_pinky_tip_collision" type="box" pos="3.3536460250616074e-05 0.00071664014831185341 0.015095650509465486" size="0.0079999999143183231 0.0086557655595242977 0.016499341174494475" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                                <body name="r_pinky_tip_sensor_frame" pos="0 0 0" quat="1 0 0 0">
+                                  <inertial mass="0.0028999999999999998" pos="-1.14918276405836e-07 0.00077645352313617205 -0.0149939947337006" fullinertia="9.6777709324580998e-08 1.07087326405101e-07 7.3293673896384593e-08 6.1828213707809395e-13 -4.7079504802384696e-12 -2.1174573368533499e-08" />
+                                  <geom name="r_pinky_tip_sensor_frame_collision" type="box" pos="4.7544017434120178e-07 0.00086383824236690998 -0.015438203467056155" size="0.0078956396318972111 0.0083465452771633863 0.010209921048954129" group="0" rgba="0.65 0.72 0.78 1" />
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                        <body name="r_wrist_imu_frame" pos="-0.0132113599549392 -0.0091580940626170802 -0.030805947740970101" quat="-0.55837947186271608 -0.41085694400924067 0.57462307200815554 -0.43499110574540717" />
+                        <body name="wuji_right_palm" pos="0 0.017999999999999999 -0.040000000000000001" quat="1 0 0 0">
+                          <site name="wuji_right_palm_frame" size="0.002" rgba="0.1 0.8 0.8 1" />
+                        </body>
+                      </body>
+                      <body name="wuji_right_mount" pos="0 0 0" quat="1 0 0 0">
+                        <site name="wuji_right_mount_frame" size="0.002" rgba="0.1 0.8 0.8 1" />
+                      </body>
+                      <body name="h2_wuji_adapter" pos="0 0 0" quat="1 0 0 0" />
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="right_shoulder_pitch_joint_motor" joint="right_shoulder_pitch_joint" gear="1" ctrllimited="true" ctrlrange="-130 130" forcelimited="true" forcerange="-130 130" />
+    <motor name="right_shoulder_roll_joint_motor" joint="right_shoulder_roll_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_shoulder_yaw_joint_motor" joint="right_shoulder_yaw_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_elbow_joint_motor" joint="right_elbow_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_wrist_roll_joint_motor" joint="right_wrist_roll_joint" gear="1" ctrllimited="true" ctrlrange="-60 60" forcelimited="true" forcerange="-60 60" />
+    <motor name="right_wrist_pitch_joint_motor" joint="right_wrist_pitch_joint" gear="1" ctrllimited="true" ctrlrange="-10 10" forcelimited="true" forcerange="-10 10" />
+    <motor name="right_wrist_yaw_joint_motor" joint="right_wrist_yaw_joint" gear="1" ctrllimited="true" ctrlrange="-10 10" forcelimited="true" forcerange="-10 10" />
+    <motor name="r_thumb_cmc_flex_motor" joint="r_thumb_cmc_flex" gear="1" ctrllimited="true" ctrlrange="-0.59999999999999998 0.59999999999999998" forcelimited="true" forcerange="-0.59999999999999998 0.59999999999999998" />
+    <motor name="r_thumb_cmc_abd_motor" joint="r_thumb_cmc_abd" gear="1" ctrllimited="true" ctrlrange="-0.59999999999999998 0.59999999999999998" forcelimited="true" forcerange="-0.59999999999999998 0.59999999999999998" />
+    <motor name="r_thumb_mcp_motor" joint="r_thumb_mcp" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_thumb_ip_motor" joint="r_thumb_ip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_index_finger_mcp_flex_motor" joint="r_index_finger_mcp_flex" gear="1" ctrllimited="true" ctrlrange="-2 2" forcelimited="true" forcerange="-2 2" />
+    <motor name="r_index_finger_mcp_abd_motor" joint="r_index_finger_mcp_abd" gear="1" ctrllimited="true" ctrlrange="-0.20000000000000001 0.20000000000000001" forcelimited="true" forcerange="-0.20000000000000001 0.20000000000000001" />
+    <motor name="r_index_finger_pip_motor" joint="r_index_finger_pip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_index_finger_dip_motor" joint="r_index_finger_dip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_middle_finger_mcp_flex_motor" joint="r_middle_finger_mcp_flex" gear="1" ctrllimited="true" ctrlrange="-2 2" forcelimited="true" forcerange="-2 2" />
+    <motor name="r_middle_finger_mcp_abd_motor" joint="r_middle_finger_mcp_abd" gear="1" ctrllimited="true" ctrlrange="-0.20000000000000001 0.20000000000000001" forcelimited="true" forcerange="-0.20000000000000001 0.20000000000000001" />
+    <motor name="r_middle_finger_pip_motor" joint="r_middle_finger_pip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_middle_finger_dip_motor" joint="r_middle_finger_dip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_ring_finger_mcp_flex_motor" joint="r_ring_finger_mcp_flex" gear="1" ctrllimited="true" ctrlrange="-2 2" forcelimited="true" forcerange="-2 2" />
+    <motor name="r_ring_finger_mcp_abd_motor" joint="r_ring_finger_mcp_abd" gear="1" ctrllimited="true" ctrlrange="-0.20000000000000001 0.20000000000000001" forcelimited="true" forcerange="-0.20000000000000001 0.20000000000000001" />
+    <motor name="r_ring_finger_pip_motor" joint="r_ring_finger_pip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_ring_finger_dip_motor" joint="r_ring_finger_dip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_pinky_mcp_flex_motor" joint="r_pinky_mcp_flex" gear="1" ctrllimited="true" ctrlrange="-2 2" forcelimited="true" forcerange="-2 2" />
+    <motor name="r_pinky_mcp_abd_motor" joint="r_pinky_mcp_abd" gear="1" ctrllimited="true" ctrlrange="-0.20000000000000001 0.20000000000000001" forcelimited="true" forcerange="-0.20000000000000001 0.20000000000000001" />
+    <motor name="r_pinky_pip_motor" joint="r_pinky_pip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+    <motor name="r_pinky_dip_motor" joint="r_pinky_dip" gear="1" ctrllimited="true" ctrlrange="-0.29999999999999999 0.29999999999999999" forcelimited="true" forcerange="-0.29999999999999999 0.29999999999999999" />
+  </actuator>
+</mujoco>

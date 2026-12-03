@@ -1,0 +1,270 @@
+{
+  "package": "wuji-hand2-2-description",
+  "version": "2026.11.26",
+  "wheel_url": "https://files.pythonhosted.org/packages/64/c6/f7525af0dc43ed8fcc4c4ee7d96c05bea87c82a688d7903fd1fcc37e599c/wuji_hand2_2_description-2026.11.26-py3-none-any.whl",
+  "wheel_sha256": "29deec087a2462e96efb8c7534cd24e4960454051562f441c34cb726644a563a",
+  "upstream_manifest_digest": "706d549a23b2eda5ca08842fa6945e7db21f3af892a10048a7e9a6cd96bf3f84",
+  "github_ref": "4feaeb69bac8e06325b090abfbb3d784a5a9194a",
+  "files": [
+    {
+      "path": "meshes/right/r_adductor_pollicis_cover.STL",
+      "sha256": "897ea086029d72ff84a2c71341a0ee91dd2079c4f52b629ff3323b1e2cac21b2"
+    },
+    {
+      "path": "meshes/right/r_hypothenar_cover.STL",
+      "sha256": "ab752c6a002fb0e0bd9a282af35cb1fba48362fdc98a75b78600eed6b59b7ab0"
+    },
+    {
+      "path": "meshes/right/r_index_finger_distal.STL",
+      "sha256": "7b11dd372a4a155e2bf1305c7d3cf0bacfbfd526f6659c467ccf35efd7553b7d"
+    },
+    {
+      "path": "meshes/right/r_index_finger_middle.STL",
+      "sha256": "9ba4bd6449d5c60255c1bbe1cdf3ec1bd7f9f0413f45f9ee20ca1e97165b5a93"
+    },
+    {
+      "path": "meshes/right/r_index_finger_middle_cover.STL",
+      "sha256": "50fd4440d52c353df4f7d9583db1081afda862ca20f939098fc5a5f4586f6f66"
+    },
+    {
+      "path": "meshes/right/r_index_finger_proximal.STL",
+      "sha256": "d07ffb4a0f107d53837b068ee3aafd30b58a2775271beabc26911ac8d4288ef3"
+    },
+    {
+      "path": "meshes/right/r_index_finger_proximal_abd.STL",
+      "sha256": "373722f52678f818a311d7c5a4ec6ac711038cfbf36536c082325f9315853cb5"
+    },
+    {
+      "path": "meshes/right/r_index_finger_proximal_abd_cover.STL",
+      "sha256": "39445b0f60e5bacce817e7a132f246d7f069284723ef745eb711fc45f6e6475b"
+    },
+    {
+      "path": "meshes/right/r_index_finger_tip.STL",
+      "sha256": "7b2cd8dd7f528769b2f2870ea47fa5745acda64af80b8eda88f5381a1c301be3"
+    },
+    {
+      "path": "meshes/right/r_index_finger_tip_sensor_frame.STL",
+      "sha256": "d5a13c52478576aa461d9739957bcf4612b359be58e449bb199a9ad01cb75cb6"
+    },
+    {
+      "path": "meshes/right/r_index_palm_cover.STL",
+      "sha256": "9724aeecf5d98dcc500daa5454722f2d24ce6495d0cea57a1afbf8251a322557"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_distal.STL",
+      "sha256": "7b11dd372a4a155e2bf1305c7d3cf0bacfbfd526f6659c467ccf35efd7553b7d"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_middle.STL",
+      "sha256": "5f88e7c641888fdc7fbae7c3b613b691b8ae4fc35af473b2daf40bead9198178"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_middle_cover.STL",
+      "sha256": "1aae427e37737f23457711ef5c7f30d98638e5b78890f69074378400d639a0a2"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_proximal.STL",
+      "sha256": "039bee058e2e24fa083c77c7512d30782aecced1654897c6b9fd7b3b68866f6c"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_proximal_abd.STL",
+      "sha256": "91e3f149f9cabc198b903881661db428fa17860af7f79b5f0a4e8ff555616d6e"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_proximal_abd_cover.STL",
+      "sha256": "7c8c9265912daceffe6e12976bdc5071a69f3493f87a86a30eef3631d3826eec"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_tip.STL",
+      "sha256": "24d4f9d23f4d8f90bac19e3eb149790e9333142b2c929aff07da7b3427a190cb"
+    },
+    {
+      "path": "meshes/right/r_middle_finger_tip_sensor_frame.STL",
+      "sha256": "d5a13c52478576aa461d9739957bcf4612b359be58e449bb199a9ad01cb75cb6"
+    },
+    {
+      "path": "meshes/right/r_middle_palm_cover.STL",
+      "sha256": "6ff255984df27a0bb6f09a8f6b7d5290be5e18ca75f58773eb7cdbc014f09b08"
+    },
+    {
+      "path": "meshes/right/r_midpalm_cover.STL",
+      "sha256": "e88fa3575bcfe68244a62ce8941366d245449247be7fa61c470402dc6cf00000"
+    },
+    {
+      "path": "meshes/right/r_mount.STL",
+      "sha256": "302c1a168417f2c84abc30a148ff6ce364ce6621340f15190c8f53cfe50d6268"
+    },
+    {
+      "path": "meshes/right/r_palm_index_cover.STL",
+      "sha256": "3d3d57bcc36fba34f454cb5fe20a6821e39d929c40918b2271dc2b4062c1c573"
+    },
+    {
+      "path": "meshes/right/r_palm_middle_cover.STL",
+      "sha256": "302a55c2e4bc201b9fc8fa888855cdb7d4a9c20f7dfe99f379025f36590be0c9"
+    },
+    {
+      "path": "meshes/right/r_palm_ring_cover.STL",
+      "sha256": "2748548b1eb07fdf1898c985e5135c16989f97108c2950795d101ee5260561d4"
+    },
+    {
+      "path": "meshes/right/r_pinky_distal.STL",
+      "sha256": "6832e7482d550cec79298ac1c1a304fcfc64ce0e3c925948d04e62a6242b9dae"
+    },
+    {
+      "path": "meshes/right/r_pinky_middle.STL",
+      "sha256": "609cc6cef5df1bd4a92ec8a889c670643a45f8fc559d124622b96ebc77f76122"
+    },
+    {
+      "path": "meshes/right/r_pinky_middle_cover.STL",
+      "sha256": "06734b0357019def277eba6b199bc0869c618c5bab239d0908d953d5c6e7bc3f"
+    },
+    {
+      "path": "meshes/right/r_pinky_proximal.STL",
+      "sha256": "c88defaf8c670dc4a12a489e653ee4732a79a32780046dbe3fe6d98d1a686680"
+    },
+    {
+      "path": "meshes/right/r_pinky_proximal_abd.STL",
+      "sha256": "0d9493bc1a62162c89a1be7673d8d91ebc9f20383847d66e46ac35a3645f9701"
+    },
+    {
+      "path": "meshes/right/r_pinky_proximal_abd_cover.STL",
+      "sha256": "58a872ed4307fabf35489951d22c08cc2f39d94cdec7f50a6e798999af7222a5"
+    },
+    {
+      "path": "meshes/right/r_pinky_proximal_cover.STL",
+      "sha256": "ff116b0393b9a0728e10d07796e92f65334d819b3171a6bd63dbd9b3eba9a07d"
+    },
+    {
+      "path": "meshes/right/r_pinky_tip.STL",
+      "sha256": "60a291aef40b9fa40719b46c4b543ff03f767de83a23017eb5974cfa0738869f"
+    },
+    {
+      "path": "meshes/right/r_pinky_tip_sensor_frame.STL",
+      "sha256": "22f19f242d73f10231f420ce91ef5ba4dd6d53d2b9c7a15e68b5da0ba1f7a359"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_distal.STL",
+      "sha256": "7b11dd372a4a155e2bf1305c7d3cf0bacfbfd526f6659c467ccf35efd7553b7d"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_middle.STL",
+      "sha256": "6fbcf92b159a2d9e3b097f459ac5df73577cda5ca2b62020284de287f49323e4"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_middle_cover.STL",
+      "sha256": "cbacbd45d9320059041d34ade70e18298fed23b50fb6d1d5a292fd1e7bd91b7d"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_proximal.STL",
+      "sha256": "da1870bfe85621550c6081c944b91e4dafc7721a73f46be6a77f0c15dd0b214a"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_proximal_abd.STL",
+      "sha256": "df3787ff168f4c0fa21c77296fe34418240e8c8d357c1ede99c96cf2f89d32f0"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_proximal_abd_cover.STL",
+      "sha256": "2477c5969fa897eb9a146ddbf08c50a5ffd7aa82ad37cd9f210a57fc264686b3"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_tip.STL",
+      "sha256": "d283ef6171099cbd43b7e8ade9e5aca7635aa7f95087895092bf5eaa73ee407a"
+    },
+    {
+      "path": "meshes/right/r_ring_finger_tip_sensor_frame.STL",
+      "sha256": "d5a13c52478576aa461d9739957bcf4612b359be58e449bb199a9ad01cb75cb6"
+    },
+    {
+      "path": "meshes/right/r_ring_palm_cover.STL",
+      "sha256": "a4b5acd326feed595344c76d00de85d8d4b2a8612bfc6af6119e990248d5adce"
+    },
+    {
+      "path": "meshes/right/r_thenar_cover.STL",
+      "sha256": "b924b0c5ab17207db1b2ac2e0c4354759ecebf326beb7211558b21e5e5da95d2"
+    },
+    {
+      "path": "meshes/right/r_thumb_distal.STL",
+      "sha256": "273878b0f78e35ffd5e3ad416cb4c79368c6fc43a886ec047760c5f21a55b04d"
+    },
+    {
+      "path": "meshes/right/r_thumb_middle.STL",
+      "sha256": "a04ebd10f24534121672721011c95d26a0c8f734ee65481c49b962fd0b573ea7"
+    },
+    {
+      "path": "meshes/right/r_thumb_middle_cover.STL",
+      "sha256": "67e91644a35c59fb23cee1ca9cffd8c99d8ca22d1d74a550cd6abbc7bc3232db"
+    },
+    {
+      "path": "meshes/right/r_thumb_palm_cover.STL",
+      "sha256": "58854fc65acd41aedc3f95e467bd5d724ba5c541ac126637925a7c324ef0674f"
+    },
+    {
+      "path": "meshes/right/r_thumb_proximal.STL",
+      "sha256": "e3e9e7c1266c6d3e38287b074e38162bf508626de14d54e995e40e1d56d7247e"
+    },
+    {
+      "path": "meshes/right/r_thumb_proximal_abd.STL",
+      "sha256": "2aaafd9ba420bf2b40d2e262f8328ba4937e647021a0ea188aa3620bde0d135a"
+    },
+    {
+      "path": "meshes/right/r_thumb_tip.STL",
+      "sha256": "92d57a41a933fd555024fa9179815968b86f9eb70d1df1a411c9397e237173f6"
+    },
+    {
+      "path": "meshes/right/r_thumb_tip_sensor_frame.STL",
+      "sha256": "4bb06fa7ee605b72a21f62debe43fe711e57da3fcc45c89ab2644ee476b0a4af"
+    },
+    {
+      "path": "meshes/right/r_wrist.STL",
+      "sha256": "ece3f36af8ed61079d0061dd9d9b11e5eae76ce9640287d0975c1522f8731fc6"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_index_finger_distal_black_remainder.STL",
+      "sha256": "02676a222c602137e3b98ff969a973f41cd3d3a1e6a6946f8d9ca57a279d51b8"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_index_finger_distal_nail_cap.STL",
+      "sha256": "03db32a86a08fb722cb2d9915a6dfa4594d238476605cc50356b7f9f06d9d1ac"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_middle_finger_distal_black_remainder.STL",
+      "sha256": "02676a222c602137e3b98ff969a973f41cd3d3a1e6a6946f8d9ca57a279d51b8"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_middle_finger_distal_nail_cap.STL",
+      "sha256": "03db32a86a08fb722cb2d9915a6dfa4594d238476605cc50356b7f9f06d9d1ac"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_pinky_distal_black_remainder.STL",
+      "sha256": "ecfeb7dab4303d66a7c8535e71108edb88281e091641e1c1c2eda05527ecce12"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_pinky_distal_nail_cap.STL",
+      "sha256": "2fe9e761253851726341d9fbd5a3569374697908a4ea74ef9515a4e1855ae40a"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_ring_finger_distal_black_remainder.STL",
+      "sha256": "02676a222c602137e3b98ff969a973f41cd3d3a1e6a6946f8d9ca57a279d51b8"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_ring_finger_distal_nail_cap.STL",
+      "sha256": "03db32a86a08fb722cb2d9915a6dfa4594d238476605cc50356b7f9f06d9d1ac"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_thumb_distal_black_remainder.STL",
+      "sha256": "76f0fb5dcd10b9d794ef3b85d3f15067d1f43164f76f541540d5862cb6f7a02f"
+    },
+    {
+      "path": "meshes/right/visual_nails/r_thumb_distal_nail_cap.STL",
+      "sha256": "462a42805dcbc88ebaafe4ba0abba38800d5d13f7dc8d57806f2beab519bdaec"
+    },
+    {
+      "path": "mjcf/right.xml",
+      "sha256": "c11ab34b0fd0c1d520d108ffdefe45bfc05711bb2e97946a6bda96888cf02847"
+    },
+    {
+      "path": "urdf/right.urdf",
+      "sha256": "9ad34330b2fd30b4d4d192ecd4d8a52e80fa266c938d0d51e9fe454267c42d86"
+    }
+  ]
+}

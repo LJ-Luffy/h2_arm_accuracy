@@ -1,0 +1,19 @@
+# Nominal reference: all unknown hardware effects disabled, never claimed measured.
+# q/dq/kp/kd/tau map to motor_cmd[22:29]; no DDS or real-robot communication.
+timestep_s: 0.001
+command_delay_s: 0.0  # nonnegative integer multiple of timestep_s
+joint_damping: [0, 0, 0, 0, 0, 0, 0]  # N m s/rad
+armature: [0, 0, 0, 0, 0, 0, 0]  # reflected kg m^2
+coulomb_static: [0, 0, 0, 0, 0, 0, 0]  # solver stiction cap, N m
+coulomb_dynamic: [0, 0, 0, 0, 0, 0, 0]
+friction_solver_impedance: 0.999999  # regularized stiction, small residual creep remains
+stribeck_velocity_rad_s: 0.01  # friction cap tends to dynamic value as speed rises
+encoder_position_std_rad: 0.0
+encoder_velocity_std_rad_s: 0.0
+seed: 20261203
+# Scales aggregate hand inertia in rigid model; per-body hand inertia in full model.
+hand_mass_scale: 1.0
+hand_inertia_scale: 1.0
+# Example gains for SIMULATION ONLY. Not identified H2 gains.
+kp: [80, 80, 60, 60, 30, 15, 15]
+kd: [8, 8, 6, 6, 3, 1, 1]

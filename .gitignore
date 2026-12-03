@@ -14,3 +14,10 @@ data/results/*
 !data/**/.gitkeep
 assets/bracket_cad/*
 !assets/bracket_cad/.gitkeep
+# Reproducibly fetched simulation assets; small source snapshots remain tracked.
+assets/wuji_hand2/cache/
+assets/wuji_hand2/vendor/
+assets/h2_official/meshes/
+sim/generated/
+assets/h2_wuji2/generated/
+MUJOCO_LOG.TXT

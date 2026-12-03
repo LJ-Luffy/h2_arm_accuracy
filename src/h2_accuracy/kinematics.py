@@ -92,8 +92,11 @@ class ArmModel:
 
     def __init__(self, path=None):
         self.path = Path(path or DEFAULT_URDF)
+        self._urdf_tree = None
         if self.path.suffix.lower() == '.urdf':
             self.joints = urdf_chain(self.path)
+            from .urdf_dynamics import URDFTree
+            self._urdf_tree = URDFTree(self.path)
         else:
             config = yaml.safe_load(self.path.read_text(encoding='utf-8'))
             if not isinstance(config, dict) or config.get('base_link', BASE) != BASE:
@@ -134,11 +137,48 @@ class ArmModel:
         if self.path.suffix.lower() != '.urdf' and config.get('tcp_link', parent) != parent:
             raise ValueError('Model tcp_link does not match the last joint child')
 
+    @property
+    def tcp_links(self):
+        """Arm links and rigid descendant frames; articulated finger tips excluded."""
+        result = [BASE] + [link for link, _, _ in self._chain]
+        if self._urdf_tree is not None:
+            def visit(parent):
+                for joint in self._urdf_tree.children[parent]:
+                    if joint.get('type') == 'fixed':
+                        child = joint.find('child').get('link')
+                        if child not in result:
+                            result.append(child)
+                        visit(child)
+            visit(WRIST)
+        return result
+
+    def gravity_torque(self, q, gravity=(0, 0, -9.81), finger_q=None):
+        """Exact URDF holding torque in Nm; finger_q is an optional joint-name map.
+
+        At zero velocity this equals MuJoCo qfrc_bias, not the applied gravity
+        torque (which has the opposite sign). YAML models lack inertial data.
+        """
+        if self._urdf_tree is None:
+            raise ValueError('gravity_torque requires a URDF with inertial data')
+        positions = dict(zip(self.joint_names, _vector(q, 7)))
+        if finger_q is not None:
+            allowed = {j.get('name') for j in self._urdf_tree.root.findall('joint')
+                       if j.get('type') == 'revolute' and j.get('name').startswith('r_')}
+            if not set(finger_q) <= allowed:
+                raise ValueError('finger_q contains unknown or non-finger joints')
+            positions.update(finger_q)
+        return self._urdf_tree.gravity(BASE, positions, self.joint_names, gravity)
+
     def fk(self, q, tcp_link=None):
         """Return T_torso_tcp for the selected URDF link origin."""
         if tcp_link is None:
             tcp_link = self.tip_link
+        if self._urdf_tree is not None and tcp_link in self.tcp_links:
+            positions = dict(zip(self.joint_names, _vector(q, 7)))
+            return self._urdf_tree.poses(BASE, positions)[0][tcp_link]
         angles = iter(_vector(q, 7))
+        if tcp_link == BASE:
+            return np.eye(4)
         pose = np.eye(4)
         for link, origin, axis in self._chain:
             pose = pose @ origin
@@ -235,7 +275,7 @@ def resolve_offset(spec, model=None):
     link = spec.get('tcp_link')
     if not isinstance(link, str) or not link.strip():
         raise ValueError('tcp_link must name a link in the selected URDF')
-    if model is not None and link not in (WRIST, model.tip_link):
+    if model is not None and link not in model.tcp_links:
         raise ValueError(f'tcp_link must be {WRIST} or {model.tip_link} in {model.path}')
     # Exactly one source avoids silently using a stale direct result over a CAD edit.
     if spec.get('T_tcp_rb') is not None:
