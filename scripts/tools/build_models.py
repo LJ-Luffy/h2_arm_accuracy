@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 import numpy as np
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from h2_accuracy.urdf_dynamics import URDFTree, origin, inertial, numbers
 from h2_accuracy.kinematics import BASE, WRIST, urdf_chain
+from h2_control.standing import bench_box, support_polygon
 
 H2 = ROOT / 'models/h2/H2.urdf'
 WUJI = ROOT / 'models/wuji_hand2/source/right.urdf'
@@ -23,6 +25,7 @@ DEFAULT_CONFIG = ROOT / 'config/mount_and_markers.yaml'
 ASSEMBLED = ROOT / 'models/assembled'
 BRACKET = ROOT / 'models/bracket'
 BOUNDS = ASSEMBLED / 'mesh_bounds.json'
+NECK_CUT = ASSEMBLED / 'neck_cut.json'
 
 
 def fmt(a):
@@ -77,28 +80,47 @@ def mount_pose(config):
     return T
 
 
-def direct_hand():
+def neck_data():
+    return json.loads(NECK_CUT.read_text())
+
+
+def neck_inertia(config):
+    neck = neck_data()['neck']
+    estimated = neck['estimated_mass_kg']
+    measured = config['hand_mount'].get('measured_neck_mass_kg')
+    mass = estimated if measured is None else float(measured)
+    if not np.isfinite(mass) or mass <= 0:
+        raise ValueError('颈段质量须为正数')
+    return mass, neck['com_m'], np.array(neck['inertia_com_kg_m2']) * (mass / estimated)
+
+
+def direct_hand(config):
     hand = ET.parse(WUJI).getroot()
-    # The photo shows the hand neck in the H2 end opening. Remove the OEM
-    # mount as a complete assembly, including its 69 g inertial entry.
-    hand.remove(hand.find("joint[@name='r_wrist_fixed']"))
-    hand.remove(hand.find("link[@name='r_mount']"))
+    neck = hand.find("link[@name='r_mount']")
+    neck.set('name', 'r_mount_neck')
+    neck.remove(neck.find('inertial'))
+    add_inertial(neck, *neck_inertia(config))
+    for geom in neck.findall('*/geometry/mesh'):
+        geom.set('filename', neck_data()['neck']['mesh_file'])
+    hand.find("joint[@name='r_wrist_fixed']/parent").set('link', 'r_mount_neck')
     return hand
 
 
 def integrated(config, rigid=False, assembly=None):
-    root, hand = ET.parse(H2).getroot(), direct_hand()
+    root, hand = ET.parse(H2).getroot(), direct_hand(config)
     root.set('name', 'H2_wuji_hand2_' + ('rigid' if rigid else 'full'))
     for tag, name in [('link','right_hand_link'), ('joint','right_hand_joint')]:
         root.remove(root.find(f"{tag}[@name='{name}']"))
     pose = config['hand_mount']
-    fixed(root, 'h2_wuji_direct_joint', WRIST, 'r_wrist', pose['xyz_m'], pose['rpy_rad'])
-    root.remove(root.find("link[@name='r_wrist']"))
+    placeholder = fixed(root, 'h2_wuji_direct_joint', WRIST, 'r_mount_neck',
+                        pose['xyz_m'], pose['rpy_rad'])
+    root.remove(placeholder)
     if rigid:
         mass, com, inertia = URDFTree(hand).aggregate('r_wrist')
         for link in hand.findall('link'):
-            for element in link.findall('inertial'):
-                link.remove(element)
+            if link.get('name') != 'r_mount_neck':
+                for element in link.findall('inertial'):
+                    link.remove(element)
         add_inertial(hand.find("link[@name='r_wrist']"), mass, com, inertia)
         for joint in hand.findall('joint'):
             joint.set('type', 'fixed')
@@ -135,7 +157,9 @@ def add_bracket(root, data):
 
 
 def mesh_path(name, filename):
-    if name in ('wrist_clamp', 'marker_holder'):
+    if name == 'r_mount_neck':
+        folder = ASSEMBLED
+    elif name in ('wrist_clamp', 'marker_holder'):
         folder = BRACKET
     elif name.startswith('r_'):
         folder = ROOT / 'models/wuji_hand2/vendor/meshes/right'
@@ -178,7 +202,7 @@ def urdf_geometry(root, bounds):
 def visual_style(link):
     name = link.get('name')
     if name == 'wrist_clamp':
-        return '0.19 0.28 0.34 1'
+        return '0.12 0.35 0.57 1'
     if name == 'marker_holder':
         return '0.88 0.44 0.13 1'
     if name.startswith('r_'):
@@ -226,20 +250,29 @@ def mujoco_model(root, bounds, assembly, config, visual=False):
         ET.SubElement(asset, 'material', name='reflective_ball', rgba='0.95 0.98 0.72 1',
                       specular='0.85', shininess='0.8', emission='0.35')
         seal_mesh(asset)
+        _, _, _, torso_height = support_polygon(tree, bounds)
+        center, _, half = bench_box(torso_height)
+        ET.SubElement(world, 'geom', name='lab_bench_top', type='box', pos=fmt(center),
+                      size=fmt(half), contype='0', conaffinity='0', rgba='0.55 0.76 0.79 0.55')
+        ET.SubElement(world, 'geom', name='lab_floor', type='plane', pos=fmt([0, 0, -torso_height]),
+                      size='1.6 1.6 .01', contype='0', conaffinity='0', rgba='0.30 0.38 0.45 1')
     ET.SubElement(ET.SubElement(model, 'visual'), 'global', offwidth='1920', offheight='1080')
     ET.SubElement(world, 'light', pos='1 -2 2', dir='-0.3 0.4 -1', diffuse='0.8 0.8 0.8')
     ET.SubElement(world, 'light', pos='-1 1 1', dir='0 -0.2 -1', diffuse='0.5 0.5 0.5')
     first = urdf_chain(H2, tip=WRIST)[0]['name']
+    _, _, ancestors = tree.poses(BASE)
+    active_arm = {name for names in ancestors.values() for name in names
+                  if names and names[0] == first}
 
-    def visit(parent, name, joint=None, reference=False):
-        T = np.eye(4) if joint is None else origin(joint.find('origin'))
+    def visit(parent, name, joint=None, pose=None):
+        T = (np.eye(4) if joint is None else origin(joint.find('origin'))) if pose is None else pose
         body = ET.SubElement(parent, 'body', name=name, pos=fmt(T[:3, 3]), quat=quat(T[:3, :3]))
         mass, center, inertia = tree.inertias[name]
         if mass:
             ixx, iyy, izz = np.diag(inertia)
             ET.SubElement(body, 'inertial', mass=fmt([mass]), pos=fmt(center),
                           fullinertia=fmt([ixx, iyy, izz, inertia[0, 1], inertia[0, 2], inertia[1, 2]]))
-        if joint is not None and joint.get('type') != 'fixed' and not reference:
+        if joint is not None and joint.get('name') in active_arm:
             joint_name = joint.get('name')
             limits = joint.find('limit')
             effort = float(limits.get('effort'))
@@ -270,20 +303,20 @@ def mujoco_model(root, bounds, assembly, config, visual=False):
         if name == WRIST:
             ET.SubElement(body, 'site', name='tcp', size='0.0015', rgba='0.1 0.8 0.8 1')
             if visual:
-                x, y, z = config['hand_mount']['xyz_m']
-                neck_z = bounds['r_wrist']['max'][2]
+                T = mount_pose(config)
+                center = T[:3, 3] + T[:3, 2] * (neck_data()['cut_z_mm'] / 1000)
                 ET.SubElement(body, 'geom', name='wrist_seal', type='mesh', mesh='wrist_seal',
-                              pos=fmt([x - neck_z, y, z]), group='1', contype='0', conaffinity='0',
+                              pos=fmt(center), group='1', contype='0', conaffinity='0',
                               rgba='0.16 0.51 0.32 1')
         for child_joint in tree.children[name]:
             child = child_joint.find('child').get('link')
-            if name == BASE and child_joint.get('name') != first:
-                if visual and child.startswith(('head_', 'left_')):
-                    visit(body, child, child_joint, reference=True)
-            else:
-                visit(body, child, child_joint, reference=reference)
+            if visual or name != BASE or child_joint.get('name') == first:
+                visit(body, child, child_joint)
 
-    visit(world, BASE)
+    if visual:
+        visit(world, 'pelvis', pose=np.linalg.inv(tree.poses('pelvis')[0][BASE]))
+    else:
+        visit(world, BASE)
     return model
 
 
@@ -298,20 +331,34 @@ def summary(config, assembly, rigid):
     wrist.remove(wrist.find('inertial'))
     fixture = copy.deepcopy(combined)
     fixture.remove(fixture.find("joint[@name='h2_wuji_direct_joint']"))
-    removed = URDFTree(WUJI).inertias['r_mount'][0]
+    cut = neck_data()
     return dict(
-        removed_oem_mount_mass_kg=removed,
-        T_wrist_r_wrist=mount_pose(config).tolist(),
+        removed_oem_flange_mass_estimate_kg=cut['neck']['source_mass_kg'] - cut['neck']['estimated_mass_kg'],
+        retained_neck_mass_kg=neck_inertia(config)[0],
+        retained_neck_mass_source=('volume ratio' if config['hand_mount'].get('measured_neck_mass_kg') is None
+                                   else 'measured override'),
+        T_wrist_neck=mount_pose(config).tolist(),
+        T_wrist_r_wrist=assembly['T_wrist_r_wrist'],
         hand_r_wrist=mass_summary(URDFTree(rigid), 'r_wrist'),
+        hand_with_neck=mass_summary(URDFTree(rigid), 'r_mount_neck'),
         clamp_holder_and_markers_in_wrist=mass_summary(URDFTree(fixture), WRIST),
         wrist_payload=mass_summary(URDFTree(combined), WRIST),
         selected_mount=assembly['selected_mount'],
     )
 
 
+def model_bounds(assembly):
+    bounds = json.loads(BOUNDS.read_text())
+    for name, part in assembly['parts'].items():
+        bounds[name] = dict(zip(('min', 'max'), part['bounds_wrist_m']))
+    bounds['r_mount_neck'] = dict(zip(('min', 'max'), neck_data()['neck']['bounds_m']))
+    return bounds
+
+
 def refresh_bounds():
     """Recompute local proxy bounds from checksum-locked meshes, never from inertia."""
-    from h2_accuracy.stl_utils import stl_stats
+    from h2_accuracy.stl_utils import stl_stats, stl_triangles
+    from scipy.spatial import ConvexHull
     hand_lock = json.loads((ROOT/'models/wuji_hand2/source_manifest.json').read_text())
     entries = [(ROOT/'models/wuji_hand2/vendor'/item['path'], item['sha256'])
                for item in hand_lock['files'] if item['path'].lower().endswith('.stl')]
@@ -324,6 +371,10 @@ def refresh_bounds():
             raise ValueError(f'Mesh checksum mismatch: {path}; fetch verified assets first')
         stats = stl_stats(path)
         bounds[path.stem] = dict(min=stats['min'], max=stats['max'])
+        if path.stem in ('left_ankle_pitch_link', 'right_ankle_pitch_link'):
+            xyz = stl_triangles(path).reshape(-1, 3)
+            sole = np.unique(xyz[xyz[:, 2] <= stats['min'][2] + 1e-7], axis=0)
+            bounds[path.stem]['sole_contact_polygon_m'] = sole[ConvexHull(sole[:, :2]).vertices].tolist()
     BOUNDS.write_text(json.dumps(bounds, indent=2, sort_keys=True)+'\n')
 
 
@@ -331,17 +382,19 @@ def build(config=DEFAULT_CONFIG, output_root=ROOT):
     config = load_config(config)
     assembly = bracket_data()
     if (config['bracket'] != assembly['bracket_parameters']
-            or not np.allclose(mount_pose(config), assembly['T_wrist_r_wrist'], atol=1e-12, rtol=0)):
+            or not np.allclose(mount_pose(config), assembly['T_wrist_neck'], atol=1e-12, rtol=0)):
         raise ValueError('装配参数已变更，请先运行 scripts/tools/parse_bracket_cad.py')
-    bounds = json.loads(BOUNDS.read_text())
-    for name, part in assembly['parts'].items():
-        bounds[name] = dict(zip(('min', 'max'), part['bounds_wrist_m']))
+    bounds = model_bounds(assembly)
     lock = json.loads((ROOT/'models/wuji_hand2/source_manifest.json').read_text())
     expected = next(item['sha256'] for item in lock['files'] if item['path'] == 'urdf/right.urdf')
     if hashlib.sha256(WUJI.read_bytes()).hexdigest() != expected:
         raise ValueError('官方 Wuji URDF 快照校验失败')
 
     output = Path(output_root) / 'models/assembled'
+    if output.resolve() != ASSEMBLED:
+        output.mkdir(parents=True, exist_ok=True)
+        for name in (NECK_CUT.name, neck_data()['neck']['mesh_file']):
+            shutil.copyfile(ASSEMBLED / name, output / name)
     full = integrated(config, assembly=assembly)
     rigid = integrated(config, rigid=True, assembly=assembly)
     write_xml(urdf_geometry(copy.deepcopy(full), bounds), output / 'H2_wuji_hand2.urdf')

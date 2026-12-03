@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""重绘模型、装配、MuJoCo 预览和点位图。"""
+"""用模型、装配记录、点表和闭环日志重绘七张中文核对图。"""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -8,293 +9,663 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-os.environ.setdefault('MUJOCO_GL', 'egl')
+os.environ.setdefault("MUJOCO_GL", "egl")
 import matplotlib
-matplotlib.use('Agg')
+matplotlib.use("Agg")
 from matplotlib import font_manager, pyplot as plt
-from matplotlib.patches import Circle
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle, FancyBboxPatch, Polygon, Rectangle
 from fontTools.ttLib import TTFont
 import mujoco
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src'))
-
-from build_models import H2, bracket_data, fmt, quat
+sys.path.insert(0, str(ROOT / "src"))
+from build_models import ASSEMBLED, BOUNDS, H2, bracket_data, fmt, neck_data, quat, seal_mesh
 from h2_accuracy.kinematics import BASE, WRIST
 from h2_accuracy.urdf_dynamics import URDFTree, origin
-from h2_sim.runtime import VISUAL_SCENE
-from h2_sim.viewer import Playback, camera as playback_camera, decorate
+from h2_control.model import ArmKinematics, TAU_MAX
+from h2_control.standing import MAX_COM_SHIFT_M, bench_box
+from h2_sim.viewer import Playback, decorate
 
-OUT = ROOT / 'docs/images'
-INK = '#152b3e'
-MUTED = '#496374'
-GRID = '#dae3eb'
-STAGES = [
-    ('rp', '重复定位 A–C', '#aa5a16', 'o'),
-    ('calib', '基系标定 K01–K18', '#286d90', 'o'),
-    ('ap', '绝对定位 D–F', '#954066', '^'),
-]
+NAMES = (
+    "01_H2坐标系与基系总览.png",
+    "02_右腕TCP位置特写.png",
+    "03_灵巧手直装核对.png",
+    "04_手背中间四孔与四球支架.png",
+    "05_化学工位点位与站立稳定.png",
+    "06_连续平滑进近轨迹.png",
+    "07_MuJoCo仿真预览.png",
+)
+INK, MUTED, GRID = "#172e41", "#476274", "#dbe5eb"
+PAPER, PANEL = "#f1f5f8", "#ffffff"
+RED, GREEN, BLUE = "#ce4845", "#1f8065", "#2664b7"
+AXES_COLORS = (RED, GREEN, BLUE)
+STAGES = (
+    ("rp", "RP 重复定位 A–C", "#b76a17", "o"),
+    ("calib", "标定 K01–K18", "#277ead", "o"),
+    ("ap", "AP 绝对定位 D–F", "#a24378", "^"),
+)
+JOINT_COLORS = ("#a86319", "#cc8236", "#99692d", "#7a58a2", "#177985", "#2786a0", "#ca4845")
+JOINT_NAMES = ("肩俯仰", "肩横滚", "肩偏航", "肘", "腕横滚", "腕俯仰", "腕偏航")
 
 
 def setup_font(folder):
-    match = subprocess.check_output(
-        ['fc-match', '-f', '%{file}:%{index}', 'Noto Sans CJK SC'], text=True
-    )
-    name, index = match.rsplit(':', 1)
-    if 'NotoSansCJK' not in name:
-        raise RuntimeError('请安装 Noto Sans CJK SC 字体')
-    font_file = Path(folder) / 'NotoSansCJKsc.otf'
-    with TTFont(name, fontNumber=int(index)) as font:
-        font.save(font_file)
-    font_manager.fontManager.addfont(font_file)
-    family = font_manager.FontProperties(fname=font_file).get_name()
+    for weight in ("Regular", "Bold"):
+        pattern = "Noto Sans CJK SC" if weight == "Regular" else "Noto Sans CJK SC:style=Bold"
+        match = subprocess.check_output(["fc-match", "-f", "%{file}:%{index}", pattern], text=True)
+        name, index = match.rsplit(":", 1)
+        if "NotoSansCJK" not in name:
+            raise RuntimeError("请安装 Noto Sans CJK SC 字体")
+        path = Path(folder) / f"NotoSansCJKsc-{weight}.otf"
+        with TTFont(name, fontNumber=int(index)) as font:
+            font.save(path)
+        font_manager.fontManager.addfont(path)
     plt.rcParams.update({
-        'font.family': family, 'font.size': 11, 'text.color': INK,
-        'axes.labelcolor': INK, 'axes.edgecolor': GRID, 'axes.grid': True,
-        'grid.color': GRID, 'xtick.color': MUTED, 'ytick.color': MUTED,
-        'figure.facecolor': '#f7fafc',
+        "font.family": font_manager.FontProperties(fname=path).get_name(),
+        "font.size": 12, "text.color": INK, "axes.labelcolor": INK,
+        "axes.edgecolor": GRID, "grid.color": GRID,
+        "xtick.color": MUTED, "ytick.color": MUTED,
+        "figure.facecolor": PAPER, "savefig.facecolor": PAPER,
     })
 
 
-def figure(title, subtitle, size):
+def sheet(title, subtitle, size=(16, 10)):
     fig = plt.figure(figsize=size)
-    fig.text(.055, .954, title, fontsize=24, weight='bold', va='top')
-    fig.text(.055, .888, subtitle, fontsize=11, va='top', color=MUTED)
+    fig.add_artist(Rectangle((.039, .883), .922, .002, transform=fig.transFigure,
+                             color="#9db7c7", linewidth=0))
+    fig.text(.040, .963, title, weight="bold", fontsize=26, va="top")
+    fig.text(.042, .911, subtitle, color=MUTED, fontsize=12, va="center")
     return fig
 
 
-def save(fig, name):
-    fig.savefig(OUT / name, dpi=160)
+def card(fig, rect, title=None):
+    x, y, w, h = rect
+    fig.add_artist(FancyBboxPatch(
+        (x, y), w, h, boxstyle="round,pad=0.004,rounding_size=0.009",
+        transform=fig.transFigure, facecolor=PANEL, edgecolor=GRID, linewidth=1,
+        zorder=-2,
+    ))
+    if title:
+        fig.text(x + .012, y + h - .022, title, weight="bold", fontsize=13, va="center")
+    return x + .008, y + .008, w - .016, h - (.049 if title else .016)
+
+
+def save(fig, output, index):
+    fig.savefig(output / NAMES[index], dpi=188)
     plt.close(fig)
+    print(output / NAMES[index], flush=True)
 
 
-def camera(look_at, distance, azimuth, elevation):
+def camera(look_at, distance, azimuth, elevation, ortho=True):
     view = mujoco.MjvCamera()
     view.lookat[:] = look_at
     view.distance, view.azimuth, view.elevation = distance, azimuth, elevation
+    view.orthographic = int(ortho)
     return view
 
 
-def render(model, data, view, width, height, overlay=None):
+def render(model, data, view, width, height, overlay=None, *, point_radius=.004, normalize_background=False):
     options = mujoco.MjvOption()
     options.geomgroup[3] = 0
-    with mujoco.Renderer(model, height=height, width=width) as renderer:
+    with mujoco.Renderer(model, height=height, width=width, max_geom=1800) as renderer:
         renderer.update_scene(data, camera=view, scene_option=options)
-        if overlay:
-            decorate(renderer.scene, overlay)
+        if overlay is not None:
+            decorate(renderer.scene, overlay, point_radius)
         lens = mujoco.mjv_averageCamera(*renderer.scene.camera)
         pixels = renderer.render()
         position, forward, up = map(np.copy, (lens.pos, lens.forward, lens.up))
         right = np.cross(forward, up)
         near = lens.frustum_near
-        v_range = lens.frustum_top - lens.frustum_bottom
-        v_center = (lens.frustum_top + lens.frustum_bottom) / 2
-        h_range = v_range * width / height
-        h_center = lens.frustum_center
+        vertical = lens.frustum_top - lens.frustum_bottom
+        middle = (lens.frustum_top + lens.frustum_bottom) / 2
+        horizontal = vertical * width / height
+        orthographic = lens.orthographic
+        center = lens.frustum_center
+    # A polar orthographic static view exposes MuJoCo's neutral clear
+    # color instead of the flat skybox. Keep that background consistent.
+    if normalize_background and np.all(pixels[0, 0] == 127):
+        pixels[np.all(pixels == 127, axis=-1)] = (232, 239, 244)
 
-    def project(point):
-        ray = point - position
-        scale = near / (ray @ forward)
-        x = .5 + (scale * (ray @ right) - h_center) / h_range
-        y = .5 - (scale * (ray @ up) - v_center) / v_range
-        return width * x, height * y
-
+    def project(points):
+        ray = np.asarray(points) - position
+        scale = 1 if orthographic else near / (ray @ forward)
+        x = .5 + (scale * (ray @ right) - center) / horizontal
+        y = .5 - (scale * (ray @ up) - middle) / vertical
+        return np.stack((width * x, height * y), axis=-1)
     return pixels, project
 
 
-def panel(fig, rectangle, shot):
-    ax = fig.add_axes(rectangle)
-    ax.imshow(shot)
+def inset(fig, rect, model, data, view, *, overlay=None, point_radius=.004, normalize_background=True):
+    _, _, w, h = rect
+    fw, fh = fig.get_size_inches()
+    aspect = fw * w / (fh * h)
+    height = min(1000, int(1700 / aspect))
+    width = int(height * aspect)
+    shot, project = render(model, data, view, width, height, overlay, point_radius=point_radius,
+                           normalize_background=normalize_background)
+    ax = fig.add_axes(rect)
+    ax.imshow(shot, extent=(0, width, height, 0))
     ax.set_axis_off()
-    return ax
+    return ax, project
 
 
-def tag(ax, text, xy, target, *, color=INK, line='#a9bfce', offset=False):
-    return ax.annotate(text, xy=xy, xytext=target,
-                       textcoords='offset points' if offset else 'data', color=color,
-                       va='center', ha='left', fontsize=10,
-                       bbox=dict(boxstyle='round,pad=.34', fc='#f7fafc', ec='#d3dfe8'),
-                       arrowprops=dict(arrowstyle='-', color=line, lw=1.2))
+def callout(ax, project, point, label, target, *, color=INK):
+    ax.annotate(
+        label, xy=project(point), xytext=target, textcoords="axes fraction",
+        ha="left", va="center", fontsize=11, weight="bold", color=color,
+        bbox=dict(boxstyle="round,pad=.32", fc="white", ec=GRID, alpha=.96),
+        arrowprops=dict(arrowstyle="-", color=color, lw=1.05, shrinkB=2),
+        zorder=12,
+    )
 
 
-def h2_front():
-    tree = URDFTree(H2)
-    poses = tree.poses('pelvis')[0]
-    torso = np.linalg.inv(poses[BASE])
-    model = ET.Element('mujoco')
-    ET.SubElement(ET.SubElement(model, 'visual'), 'global', offwidth='900', offheight='1000')
-    ET.SubElement(ET.SubElement(model, 'asset'), 'texture', type='skybox', builtin='flat',
-                  rgb1='.88 .92 .95', width='64', height='64')
-    asset = model.find('asset')
-    world = ET.SubElement(model, 'worldbody')
-    ET.SubElement(world, 'light', pos='1.5 -1.1 2', dir='-1 .3 -1', diffuse='.8 .8 .8')
-    for name, pose in poses.items():
-        visual = tree.links[name].find('visual')
+def triad(ax, project, p, lengths, *, names=("＋X", "＋Y", "＋Z")):
+    start = project(p)
+    for direction, length, name, color in zip(np.eye(3), lengths, names, AXES_COLORS):
+        end = project(p + direction * length)
+        delta = end - start
+        if np.linalg.norm(delta) < 8:
+            continue
+        ax.annotate("", end, start, arrowprops=dict(arrowstyle="-|>", color=color, lw=1.65),
+                    zorder=8)
+        offset = 9 * delta / np.linalg.norm(delta)
+        ax.annotate(name, end, (offset[0], -offset[1]), textcoords="offset points",
+                    ha="center", va="center", fontsize=9, weight="bold", color=color,
+                    bbox=dict(fc="white", ec="none", alpha=.85, pad=0.8), zorder=9)
+
+
+def line3(ax, project, points, **style):
+    ax.plot(*project(points).T, **style)
+
+
+def mark3(ax, project, point, size, color, **style):
+    ax.scatter(*project(point).T, s=size, color=color, edgecolor="white", lw=1.1, zorder=9, **style)
+
+
+def dimension(ax, project, a, b, text, nudge=(0, 8), color=MUTED):
+    a, b = project([a, b])
+    ax.annotate("", b, a, arrowprops=dict(arrowstyle="<->", lw=1.2, color=color, shrinkA=0, shrinkB=0))
+    ax.annotate(text, (a + b) / 2, nudge, textcoords="offset points", color=color,
+                ha="center", va="center", fontsize=11, weight="bold",
+                bbox=dict(fc="white", ec="none", alpha=.93, pad=1), zorder=9)
+
+
+def scene(parts, *, seal=None, bench=None):
+    """Static watertight visual meshes in the requested frame, using MuJoCo shading."""
+    xml = ET.Element("mujoco")
+    visual = ET.SubElement(xml, "visual")
+    ET.SubElement(visual, "global", offwidth="1920", offheight="1080")
+    ET.SubElement(visual, "headlight", ambient=".46 .46 .46", diffuse=".45 .45 .45", specular=".15 .15 .15")
+    asset, world = (ET.SubElement(xml, tag) for tag in ("asset", "worldbody"))
+    ET.SubElement(asset, "texture", type="skybox", builtin="flat",
+                  rgb1=".91 .94 .96", width="16", height="16")
+    for name, path, T, rgba in parts:
+        args = dict(name=name, pos=fmt(T[:3, 3]), quat=quat(T[:3, :3]), rgba=rgba)
+        if isinstance(path, (float, int)):
+            ET.SubElement(world, "geom", type="sphere", size=fmt([path]), **args)
+        else:
+            ET.SubElement(asset, "mesh", name=name, file=str(path))
+            ET.SubElement(world, "geom", type="mesh", mesh=name, **args)
+    if seal is not None:
+        seal_mesh(asset)
+        ET.SubElement(world, "geom", type="mesh", mesh="wrist_seal", pos=fmt(seal), rgba=".21 .63 .35 1")
+    if bench is not None:
+        center, _, half = bench_box(bench)
+        ET.SubElement(world, "geom", type="box", size=fmt(half), pos=fmt(center),
+                      rgba=".32 .63 .70 .37")
+    model = mujoco.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    return model, data
+
+
+def h2_parts(tree, poses, frame, palette):
+    for name, T in poses.items():
+        visual = tree.links[name].find("visual")
         if visual is None:
             continue
-        mesh = visual.find('geometry/mesh')
-        file = H2.parent / 'meshes' / Path(mesh.get('filename')).name
-        T = torso @ pose @ origin(visual.find('origin'))
-        ET.SubElement(asset, 'mesh', name=name, file=str(file))
-        right_arm = name == WRIST or name.startswith(('right_shoulder_', 'right_elbow_', 'right_wrist_'))
-        color = '.32 .60 .75 1' if right_arm else '.72 .77 .81 1'
-        ET.SubElement(world, 'geom', type='mesh', mesh=name, pos=fmt(T[:3, 3]), quat=quat(T[:3, :3]), rgba=color)
-    m = mujoco.MjModel.from_xml_string(ET.tostring(model, encoding='unicode'))
-    d = mujoco.MjData(m)
-    mujoco.mj_forward(m, d)
-    shot, project = render(m, d, camera([.04, 0, -.25], 2.62, 180, 0), 580, 900)
-    fig = figure('H2 正面坐标系', '官方 H2 零位 · 正面投影', (10.3, 7))
-    ax = panel(fig, [.055, .085, .51, .75], shot)
-    wrist = torso @ poses[WRIST]
-    for point, color, label, offset in [
-        (np.zeros(3), '#245f85', '胸部基系', (61, 46)),
-        (wrist[:3, 3], '#944561', '右腕 TCP', (-68, -43)),
-    ]:
-        at = project(point)
-        ax.scatter(*at, s=65, c=color, edgecolors='white', linewidths=1.4, zorder=4)
-        tag(ax, label, at, offset, color=color, line='#728899', offset=True)
-
-    fig.text(.60, .705, '胸部基系', weight='bold', fontsize=15, color='#245f85')
-    fig.text(.60, .662, 'torso_link', fontsize=12)
-    fig.text(.60, .624, '+X 向前　+Y 向左　+Z 向上', fontsize=11, color=MUTED)
-    fig.text(.60, .521, '右腕 TCP', weight='bold', fontsize=15, color='#944561')
-    fig.text(.60, .478, WRIST, fontsize=12)
-    pos = ', '.join(f'{v:.1f}' for v in 1000 * wrist[:3, 3])
-    fig.text(.60, .439, f'零位位置 [{pos}] mm', fontsize=11, color=MUTED)
-
-    axes = fig.add_axes([.62, .187, .25, .17])
-    axes.set(xlim=(0, 1), ylim=(0, 1))
-    axes.set_axis_off()
-    for color, xy in [('#2b855b', (.86, .3)), ('#245f85', (.30, .85))]:
-        axes.annotate('', xy=xy, xytext=(.30, .30),
-                      arrowprops=dict(arrowstyle='->', color=color, linewidth=1.6))
-    axes.text(.90, .30, '+Y', va='center', color='#2b855b', fontsize=12)
-    axes.text(.30, .93, '+Z', ha='center', color='#245f85', fontsize=12)
-    axes.scatter(.30, .30, s=110, linewidths=1.55, facecolor='white', edgecolor='#ac4939', zorder=5)
-    axes.scatter(.30, .30, s=14, c='#ac4939', zorder=6)
-    axes.text(.08, .02, '+X', color='#ac4939', fontsize=12)
-    save(fig, 'h2_front_view_base_and_tcp.png')
+        color = palette(name)
+        if color is None:
+            continue
+        filename = Path(visual.find("geometry/mesh").get("filename")).name
+        yield name, H2.parent / "meshes" / filename, frame @ T @ origin(visual.find("origin")), color
 
 
-def direct_mount(model, data):
-    wrist = data.body(WRIST).xpos.copy()
-    shot, project = render(model, data, camera(wrist+[.053, -.026, .005], .405, 125, -14), 1440, 710)
-    fig = figure('Wuji Hand 2.2 直装', 'H2 右腕零位 · 从手背侧观察', (11.8, 6.7))
-    ax = panel(fig, [.055, .095, .89, .735], shot)
-    tag(ax, 'H2 银白手腕', project(wrist+[.022, -.028, .021]), (120, 105))
-    tag(ax, '细颈与胶圈接缝', project(data.geom('wrist_seal').xpos + [0, -.014, -.003]), (755, 610))
-    tag(ax, 'Wuji 手背', project(data.body('r_wrist').xpos + [.052, -.013, .017]), (1020, 110))
-    fig.text(.055, .053, '黑色细颈与银白端口直接衔接。绿色为接缝定位示意。', color=MUTED, fontsize=10)
-    save(fig, 'h2_wuji_hand2_assembly.png')
+def direct_parts(*, fixtures=False, hand=True):
+    tree = URDFTree(ASSEMBLED / "H2_wuji_hand2_rigid.urdf")
+    wrist = tree.poses(WRIST)[0]
+    pitch = tree.parent[WRIST].find("parent").get("link")
+    pitch_frame = np.linalg.inv(origin(tree.parent[WRIST].find("origin")))
+    yield from h2_parts(tree, {WRIST: np.eye(4), pitch: pitch_frame}, np.eye(4),
+                        lambda _: ".71 .76 .78 1")
+    for name, T in wrist.items():
+        if name == WRIST:
+            continue
+        visual = tree.links[name].find("visual")
+        if visual is None:
+            continue
+        if name.startswith("r_") and hand:
+            mesh = (ASSEMBLED / visual.find("geometry/mesh").get("filename")).resolve()
+            rgba = visual.find("material/color").get("rgba")
+            color = ".105 .115 .13 1" if rgba == "0 0 0 1" else rgba
+            yield name, mesh, T @ origin(visual.find("origin")), color
+        elif fixtures and name in ("wrist_clamp", "marker_holder"):
+            mesh = (ASSEMBLED / visual.find("geometry/mesh").get("filename")).resolve()
+            yield name, mesh, T, ".17 .43 .69 1" if name == "wrist_clamp" else ".96 .48 .14 1"
+        elif fixtures and name.startswith("marker_M"):
+            radius = float(visual.find("geometry/sphere").get("radius"))
+            yield name, radius, T, ".96 .97 .80 1"
 
 
-def bracket(model, data):
-    assembly = bracket_data()
-    mount = next(row for row in assembly['candidates'] if row['id'] == assembly['selected_mount'])
-    wrist = data.body(WRIST).xpos.copy()
-    shot, project = render(model, data, camera(wrist+[.055, -.028, .004], .37, 97, -7), 1050, 720)
-    fig = figure('手背侧夹具与四球支架', '手腕 −Y 侧 · 支架朝后 · 下排四孔', (12.2, 7.2))
-    ax = panel(fig, [.055, .337, .57, .495], shot)
-    offsets = [(22, 25), (-47, 29), (22, -27), (-50, -24)]
-    for (name, marker), shift in zip(assembly['markers'].items(), offsets):
-        point = wrist + np.array(marker['center_wrist_m'])
-        tag(ax, name, project(point), shift, offset=True)
-    holes = fig.add_axes([.675, .343, .268, .473])
-    holes.set_aspect('equal')
-    holes.set(xlim=(-9, 9), ylim=(-10.5, 10.5))
-    holes.set_axis_off()
-    holes.set_title('螺丝孔轴向放大', fontsize=14, pad=12)
-    screw = mount['screw_pairs']
-    p = np.array([row['center_wrist_m'] for row in screw]) * 1000
-    u, v = p[0] - p[1], p[0] - p[2]
-    uv = (p - p.mean(axis=0)) @ np.column_stack((u/np.linalg.norm(u), v/np.linalg.norm(v)))
-    for row, (x, y) in zip(screw, uv):
-        holes.add_patch(Circle((x, y), mount['clamp_diameter_mm']/2, fill=False, ec='#2d5b77', lw=1.8))
-        holes.add_patch(Circle((x, y), mount['holder_diameter_mm']/2, fill=False, ec='#cf6823', lw=1.3, ls='--'))
-        holes.scatter(x, y, c=INK, s=9)
-        holes.text(x + np.sign(x)*2.3, y, row['id'], ha='left' if x > 0 else 'right', va='center')
-    holes.annotate('', xy=(4, 8), xytext=(-4, 8), arrowprops=dict(arrowstyle='<->', color=MUTED))
-    holes.text(0, 8.4, '8 mm', ha='center', color=MUTED, fontsize=9)
-    holes.annotate('', xy=(0, 5), xytext=(0, -5), arrowprops=dict(arrowstyle='<->', color=MUTED))
-    holes.text(.45, -2.7, '10 mm', ha='left', color=MUTED, fontsize=9)
-    holes.text(0, -8.5, '夹具 Ø3.6   /   支架 Ø3.4', ha='center', color=MUTED, fontsize=9)
+def overview(output, workcell):
+    tree = URDFTree(H2)
+    poses = tree.poses("pelvis")[0]
+    torso = np.linalg.inv(poses[BASE])
+    arm = ArmKinematics()
+    joints = arm.frames(np.zeros(7))[1]
+    height = workcell["torso_height_m"]
+    parts = h2_parts(tree, poses, torso,
+                     lambda name: ".55 .76 .87 .48" if name in arm.links else ".74 .79 .82 .49")
+    model, data = scene(parts)
+    fig = sheet("H2 坐标系与基系总览",
+                "官方 H2 零位站姿   ·   胸部基系与右臂 7 个关节   ·   坐标方向按机器人自身定义")
+    for i, (title, az, el) in enumerate((("正面", 180, 0), ("右侧面", 90, 0), ("立体", 137, -9))):
+        rect = card(fig, (.041 + .311 * i, .186, .295, .666), title)
+        ax, project = inset(fig, rect, model, data, camera([.035, 0, -.285], 2.43, az, el))
+        line3(ax, project, [joints[0], *joints[1:]], color="#326781", lw=2, alpha=.9, zorder=7)
+        for j, (joint, color) in enumerate(zip(joints, JOINT_COLORS), 1):
+            mark3(ax, project, joint, 44, color)
+            if i == 1:
+                shifts = [(29, 46), (-32, 31), (-37, 4), (-19, -31),
+                          (0, -44), (26, -32), (55, -13)]
+                ax.annotate(str(j), project(joint), shifts[j - 1], textcoords="offset points",
+                            ha="center", va="center", weight="bold", fontsize=11, color=color,
+                            bbox=dict(boxstyle="circle,pad=.24", fc="white", ec=color, lw=.8),
+                            arrowprops=dict(arrowstyle="-", color=color, lw=.8), zorder=11)
+        mark3(ax, project, np.zeros(3), 61, "#1c6584")
+        if i == 0:
+            dimension(ax, project, [0, -.54, -height], [0, -.54, 0], f"{height:.3f} m", (-8, 0))
+            for z in [-height, 0]:
+                line3(ax, project, [[0, -.54, z], [0, -.28, z]], color=MUTED, lw=.8, ls="--")
+            callout(ax, project, [0, 0, 0], "torso_link\n腰部俯仰轴心", (.59, .55))
+            ax.text(.07, .032, "双脚接地平面", transform=ax.transAxes, fontsize=10, color=MUTED)
+        if i == 2:
+            triad(ax, project, np.zeros(3), [.19, .22, .22])
+            callout(ax, project, joints[-1], "右腕 TCP", (.68, .76), color=RED)
+    for j, (name, color) in enumerate(zip(JOINT_NAMES, JOINT_COLORS), 1):
+        x = .046 + (j - 1) * .126
+        fig.text(x, .119, str(j), weight="bold", fontsize=13, color=color,
+                 bbox=dict(boxstyle="circle,pad=.22", fc="white", ec=color, lw=.8))
+        fig.text(x + .027, .124, name, va="center", fontsize=12)
+    fig.text(.047, .063, "＋X 向前     ＋Y 向左     ＋Z 向上     ·     右腕 TCP 的内部位置见图 02。",
+             color=MUTED, fontsize=11)
+    save(fig, output, 0)
 
-    table = fig.add_axes([.055, .073, .89, .187])
-    table.set_axis_off()
-    table.set(ylim=(0, 1), xlim=(0, 1))
-    table.text(0, .95, '球心坐标（手腕系，mm）', fontsize=13, weight='bold')
-    for index, (name, marker) in enumerate(assembly['markers'].items()):
-        x = .25 * index
-        centers = ', '.join(f'{value*1000:.3f}' for value in marker['center_wrist_m'])
-        table.text(x, .52, name, color='#a65424', fontsize=12, weight='bold')
-        table.text(x, .15, f'[{centers}]', fontsize=10.5)
-    save(fig, 'wrist_clamp_and_markers_assembly.png')
+
+def wrist_tcp(output, cut):
+    tree = URDFTree(H2)
+    pose = tree.poses("pelvis")[0]
+    parts = h2_parts(tree, {n: pose[n] for n in ("right_wrist_pitch_link", WRIST)},
+                     np.linalg.inv(pose[WRIST]),
+                     lambda n: ".45 .63 .76 .31" if n == WRIST else ".54 .58 .63 .36")
+    model, data = scene(parts)
+    end = cut["h2_face_center_wrist_m"][0]
+    fig = sheet("右腕 TCP 位于第 7 轴的内部轴心",
+                "腕偏航关节  ·  right_wrist_yaw_link  ·  红点是该局部坐标系的 (0, 0, 0)")
+    views = [("正面 · 从银白前端沿 −X 看", 180, 0), ("右侧 · 显示轴向尺寸", 90, 0),
+             ("俯视 · 沿 −Z 看", 90, -90), ("立体 · U 型叉口内的旋转轴", 133, -28)]
+    for k, (title, az, el) in enumerate(views):
+        x, y = .041 + .470 * (k % 2), .479 - .372 * (k // 2)
+        rect = card(fig, (x, y, .450, .345), title)
+        ax, project = inset(fig, rect, model, data, camera([.011, 0, -.003], .165, az, el))
+        z0, z1 = np.array([0, 0, -.047]), np.array([0, 0, .052])
+        if k != 2:
+            line3(ax, project, [z0, z1], color=BLUE, lw=1.5, linestyle=(0, (4, 3)), zorder=7)
+        else:
+            ax.scatter(*project([0, 0, 0]), facecolor="none", edgecolor=BLUE, lw=1.5, s=205, zorder=7)
+        triad(ax, project, np.zeros(3), [.027, .026, .032])
+        mark3(ax, project, np.zeros(3), 91, RED)
+        if k == 1:
+            for xp in [0, end]:
+                line3(ax, project, [[xp, 0, -.014], [xp, 0, -.053]], color=MUTED, ls=":", lw=1.05)
+            dimension(ax, project, [0, 0, -.048], [end, 0, -.048], f"{end * 1000:.1f} mm", (0, -10))
+            callout(ax, project, [end, 0, .017], "银白端面", (.74, .70))
+        elif k == 0:
+            callout(ax, project, [0, 0, 0], "TCP 原点", (.72, .34), color=RED)
+            ax.text(.05, .105, "＋X 朝向观察者", transform=ax.transAxes, fontsize=10, color=RED)
+        elif k == 2:
+            callout(ax, project, [0, 0, 0], "腕偏航轴的俯视投影", (.64, .73), color=BLUE)
+            ax.text(.05, .105, "＋Z 朝向观察者", transform=ax.transAxes, fontsize=10, color=BLUE)
+        else:
+            callout(ax, project, [0, 0, .036], "第 7 轴旋转轴线", (.69, .76), color=BLUE)
+            callout(ax, project, [0, 0, 0], "U 型叉口内部", (.70, .30), color=RED)
+    fig.text(.043, .060, "红点与蓝色轴线相交。沿轴向向前 54.5 mm 才到安装端面，灵巧手接在端面外侧。",
+             fontsize=11, color=MUTED)
+    save(fig, output, 1)
 
 
-def preview():
-    playback = Playback()
-    playback.advance(4)
+def direct_mount(output, cut):
+    seal = np.array(cut["h2_face_center_wrist_m"])
+    parts = list(direct_parts())
+    model, data = scene(parts, seal=seal)
+    detail = scene([row for row in parts if row[0] in (WRIST, "r_mount_neck", "r_wrist")], seal=seal)
+    fig = sheet("Wuji Hand 2.2 直装核对",
+                "银白手腕  →  绿色胶圈  →  黑色圆柱颈段  →  一字圆螺丝  →  黑色手掌与五指")
+    rect = card(fig, (.041, .471, .568, .373), "手背正视 · 观察 −Y 侧")
+    ax, project = inset(fig, rect, model, data, camera([.103, 0, .014], .37, 90, 0))
+    callout(ax, project, [.018, -.026, .018], "H2 银白手腕", (.04, .78))
+    callout(ax, project, [.061, -.011, .010], "黑色颈段\n实拍丝印 WH2JA01260717008", (.28, .84))
+    callout(ax, project, [.116, -.017, .010], "手掌与五指", (.73, .67))
+    callout(ax, project, [.078, -.016, .003], "一字螺丝位置", (.38, .15))
+    rect = card(fig, (.041, .112, .568, .326), "另一侧正投影 · 腕端至 r_wrist 的轴向距离")
+    ax, project = inset(fig, rect, model, data, camera([.096, 0, .009], .35, 270, 0))
+    cut_x = seal[0]
+    r_wrist_max_z = json.loads(BOUNDS.read_text())["r_wrist"]["max"][2]
+    r_wrist_min_x = bracket_data()["T_wrist_r_wrist"][0][3] - r_wrist_max_z
+    for x in (cut_x, r_wrist_min_x):
+        line3(ax, project, [[x, 0, -.035], [x, 0, -.066]], color=MUTED, lw=.9, ls=":")
+    dimension(ax, project, [cut_x, 0, -.063], [r_wrist_min_x, 0, -.063],
+              f"{(r_wrist_min_x - cut_x) * 1000:.2f} mm", (0, -9))
+    callout(ax, project, [.087, .011, .011], "颈段与手掌的接头", (.65, .77))
+    rect = card(fig, (.634, .112, .328, .732), "腕口放大 · 线缆随手从侧槽引出")
+    ax, project = inset(fig, rect, *detail, camera([.060, 0, .000], .156, 225, -56))
+    callout(ax, project, seal + [0, .0138, 0], "绿色胶圈\n截面贴腕端 X = 54.533 mm", (.10, .83), color=GREEN)
+    callout(ax, project, [.0595, 0, .019], "原 STL 线缆槽", (.08, .28), color="#3a6b99")
+    callout(ax, project, [.071, .011, .013], "黑色颈段曲面", (.50, .12))
+    fig.text(.043, .066, f"颈段轴向长 {cut['neck']['axial_span_mm']:.3f} mm，切面为 Wuji 原始 Z = {cut['cut_z_mm']:.3f} mm。丝印和一字槽位置沿用实拍标注。",
+             color=MUTED, fontsize=11)
+    save(fig, output, 2)
+
+
+def hole_detail(fig, rect, assembly):
+    ax = fig.add_axes(rect)
+    ax.set(xlim=(-14, 15), ylim=(-22, 25), aspect="equal")
+    ax.set_axis_off()
+    selected = assembly["selected_mount"]
+    rows = {c["id"].rsplit("_", 1)[-1]: c for c in assembly["candidates"]
+            if c["id"].startswith("negative_y_rear_")}
+    active = rows["center"]
+    transform = np.asarray(active["T_wrist_holder"])
+    center = transform[:3, 3]
+    basis = transform[:3, [2, 0]].copy()
+    basis *= np.sign([basis[0, 0], basis[2, 1]])
+    points = {row: np.array([pair["center_wrist_m"] for pair in c["screw_pairs"]])
+              for row, c in rows.items()}
+    p = np.unique(np.round((np.vstack(list(points.values())) - center) @ basis * 1000, 3), axis=0)
+    ax.add_patch(FancyBboxPatch((-7.2, -8.0), 14.4, 16.0, boxstyle="round,pad=.18,rounding_size=1.1",
+                                facecolor="#e6f5ee", edgecolor=GREEN, linewidth=1.4))
+    for x, y in p:
+        active_hole = abs(y) < 8
+        ax.add_patch(Circle((x, y), 1.8, facecolor="white", ec=GREEN if active_hole else "#7d99a8", lw=1.9))
+        if active_hole:
+            ax.add_patch(Circle((x, y), 1.7, fill=False, ec="#b75c21", lw=1.2, linestyle="--"))
+            ax.scatter(x, y, c=GREEN, s=18)
+    for mid, label, color in [(10, "上组", MUTED), (0, "中组", GREEN), (-10, "下组", MUTED)]:
+        at = -8.8 if mid == 0 else -10.1
+        ax.plot([at + .7, at, at, at + .7], [mid + 5, mid + 5, mid - 5, mid - 5], c=color, lw=1.2)
+        ax.text(at - .5, mid, label, va="center", ha="right", color=color, fontsize=10, weight="bold")
+    ax.annotate("", (4, 20), (-4, 20), arrowprops=dict(arrowstyle="<->", color=MUTED, lw=1.1))
+    ax.text(0, 20.6, "8 mm", ha="center", fontsize=10, color=MUTED)
+    ax.annotate("", (9.7, 5), (9.7, -5), arrowprops=dict(arrowstyle="<->", color=MUTED, lw=1.1))
+    ax.text(10.3, 0, "10 mm", va="center", fontsize=10, color=MUTED)
+    ax.text(0, -20.2, "绿色 4 孔用于安装", ha="center", color=GREEN, weight="bold", fontsize=11)
+    assert selected == active["id"]
+
+
+def fixtures(output, assembly):
+    cut = neck_data()
+    model, data = scene(list(direct_parts(fixtures=True, hand=False)), seal=cut["h2_face_center_wrist_m"])
+    fig = sheet("手背中间四孔与四球支架",
+                "−Y 侧安置  ·  支架朝手腕后方  ·  拧紧高亮的中间四孔")
+    centers = np.array([row["center_wrist_m"] for row in assembly["markers"].values()])
+    views = [("手背正视", 90, 0), ("侧视", 135, 11), ("俯视", 91, -89), ("立体", 112, -28)]
+    for k, (title, az, el) in enumerate(views):
+        rect = card(fig, (.041 + .237 * (k % 2), .584 - .271 * (k // 2), .218, .251), title)
+        ax, project = inset(fig, rect, model, data, camera([.023, -.034, .000], .186, az, el))
+        if k == 0:
+            offsets = [(13, 10), (-16, 9), (20, -10), (-18, -10)]
+            for index, (center, shift) in enumerate(zip(centers, offsets), 1):
+                ax.annotate(f"M{index}", project(center), shift, textcoords="offset points",
+                            ha="center", va="center", color=INK, weight="bold", fontsize=10,
+                            bbox=dict(boxstyle="round,pad=.14", fc="white", ec=GRID),
+                            arrowprops=dict(arrowstyle="-", color=INK, lw=.8))
+        if k == 3:
+            callout(ax, project, [.015, -.049, .012], "朝后（−X）", (.03, .18), color="#a5551e")
+    rect = card(fig, (.517, .312, .445, .523), "夹具孔轴放大 · 四层孔组成上、中、下三组")
+    hole_detail(fig, (rect[0], rect[1], .333, rect[3]), assembly)
+    fig.text(.804, .766, "夹具 Ø3.6 mm\n支架 Ø3.4 mm", fontsize=11, color=MUTED, va="top")
+    fig.text(.804, .415, "相邻两层为一组\n上下组各借用一层中间孔", fontsize=10, color=MUTED)
+    _ = card(fig, (.041, .067, .921, .217))
+    fig.text(.056, .261, "球心坐标（TCP 系，mm）", weight="bold", fontsize=12)
+    for i, c in enumerate(centers):
+        fig.text(.057, .221 - .037 * i, f"M{i+1}", color="#a5551e", weight="bold", fontsize=11)
+        fig.text(.100, .221 - .037 * i, "   ".join(f"{v*1000:+.6f}" for v in c), fontsize=11)
+    fig.text(.404, .261, "六条球心连线（mm）", weight="bold", fontsize=12)
+    for i, (name, val) in enumerate(assembly["pair_distances_mm"].items()):
+        fig.text(.405 + .128 * (i // 3), .221 - .040 * (i % 3), f"{name}   {val:.3f}", fontsize=10.7)
+    fig.text(.688, .261, "刚体原点 T_tcp_rb", weight="bold", fontsize=12)
+    fig.text(.688, .219, "平移（mm）", color=MUTED, fontsize=11)
+    fig.text(.688, .183, "   ".join(f"{v*1000:+.6f}" for v in centers.mean(axis=0)), fontsize=10.8)
+    fig.text(.688, .137, "旋转 xyzw    [0, 0, 0, 1]", fontsize=11)
+    save(fig, output, 3)
+
+
+def stage_points(ax, project, points):
+    for stage, _, color, marker in STAGES:
+        rows = points[stage]
+        pos = np.array([p["target_position_m"] for p in rows])
+        mark3(ax, project, pos, 55 if stage != "calib" else 29, color, marker=marker)
+
+
+def stage_legend(fig, y):
+    handles = [Line2D([0], [0], color=color, lw=0, marker=shape, label=label, markersize=7)
+               for _, label, color, shape in STAGES]
+    fig.legend(handles=handles, loc="center left", bbox_to_anchor=(.044, y), frameon=False,
+               ncol=3, columnspacing=1.65, handletextpad=.5, fontsize=11)
+
+
+def spatial_poses(output, points):
+    work = points["workcell"]
+    height = work["torso_height_m"]
+    geometry = points["geometry"]
+    arm = ArmKinematics()
+    full = arm.tree.poses("pelvis")[0]
+    parts = h2_parts(arm.tree, full, np.linalg.inv(full[BASE]),
+                     lambda n: ".61 .71 .77 .40" if not n.startswith(("r_", "marker_", "wrist_clamp", "marker_holder")) else None)
+    model, data = scene(parts, bench=height)
+    fig = sheet("化学工位点位与双脚站立稳定",
+                "胸部基系  ·  台面离地 0.85 m  ·  四个视角使用同一组右腕 TCP 目标")
+    panels = [("立体", 139, -13, [0.16, -.12, -.26], 2.51),
+              ("正面", 180, 0, [.13, -.09, -.28], 2.46),
+              ("右侧面", 90, 0, [.27, -.12, -.28], 2.46),
+              ("俯视", 90, -90, [.37, -.14, -.17], 1.61)]
+    center, _, half = bench_box(height)
+    near, far = center - half, center + half
+    top = np.array([[near[0], near[1], far[2]], [far[0], near[1], far[2]],
+                    [far[0], far[1], far[2]], [near[0], far[1], far[2]],
+                    [near[0], near[1], far[2]]])
+    for i, (title, az, el, aim, distance) in enumerate(panels):
+        rect = card(fig, (.041 + .234 * i, .369, .218, .464), title)
+        ax, project = inset(fig, rect, model, data, camera(aim, distance, az, el))
+        line3(ax, project, top, color="#508e9b", lw=1.15, ls=(0, (4, 2)))
+        stage_points(ax, project, points)
+        if i == 0:
+            callout(ax, project, [.53, -.49, far[2]], "实验台面", (.35, .20))
+        if i == 2:
+            top_limit = max(row["target_position_m"][2] for stage, *_ in STAGES for row in points[stage])
+            low_limit = min(row["target_position_m"][2] for stage, *_ in STAGES for row in points[stage])
+            for z in [low_limit, top_limit]:
+                line3(ax, project, [[.208, 0, z], [.49, 0, z]], color=MUTED, lw=.8, ls=":")
+            callout(ax, project, [.62, -.42, far[2]], "离地 0.85 m", (.40, .22), color="#3c7788")
+        if i == 3:
+            triad(ax, project, np.array([0, 0, 0.]), [.17, .15, 0])
+    stage_legend(fig, .342)
+    rows = [row for stage, *_ in STAGES for row in points[stage]]
+    xy = np.array([row["com_ground_xy_m"] for row in rows]) * 1000
+    zero = np.array(work["zero_com_xy_m"]) * 1000
+    foot = card(fig, (.041, .070, .264, .230), "双足支撑包络 · 地面俯视")
+    ax = fig.add_axes([foot[0] + .019, foot[1] + .04, foot[2] - .031, foot[3] - .045])
+    ax.set(aspect="equal", xlim=(-88, 211), ylim=(-182, 182))
+    ax.add_patch(Polygon(np.array(work["support_polygon_xy_m"]) * 1000, fc="#edf4f7", ec="#7297aa", lw=1.1))
+    for sole, text in zip(work["sole_contacts_torso_m"], ["左脚", "右脚"]):
+        contact = np.array(sole)[:, :2] * 1000
+        ax.add_patch(Polygon(contact, fc="#b7d4df", ec="#49768a", lw=.9))
+        ax.text(*contact.mean(axis=0), text, ha="center", va="center", fontsize=10)
+    ax.add_patch(Circle(zero, MAX_COM_SHIFT_M * 1000, color=GREEN, alpha=.22, lw=1))
+    ax.scatter(*xy.T, s=10, c=GREEN)
+    ax.set_axis_off()
+    fig.text(.052, .080, "示意面积为两脚接触轮廓的凸包", color=MUTED, fontsize=9.5)
+
+    small = card(fig, (.325, .070, .274, .230), "相对零位的 CoM 偏移 · 放大")
+    ax = fig.add_axes([small[0] + .022, small[1] + .034, .117, small[3] - .035])
+    ax.set(aspect="equal", xlim=(-16, 17), ylim=(-17, 17), xticks=[-15, 0, 15], yticks=[-15, 0, 15])
+    ax.axhline(0, color=GRID, lw=.8); ax.axvline(0, color=GRID, lw=.8)
+    ax.add_patch(Circle((0, 0), 15, fc="#e8f5ef", ec=GREEN, lw=1.1, ls="--"))
+    for stage, _, color, shape in STAGES:
+        delta = np.array([p["com_shift_xy_mm"] for p in points[stage]])
+        ax.scatter(*delta.T, c=color, marker=shape, s=18, ec="white", lw=.4, zorder=3)
+    ax.plot(0, 0, marker="+", c=INK, markersize=7, zorder=4)
+    ax.tick_params(labelsize=8.5, length=2, pad=1)
+    ax.set_xlabel("ΔX（mm）", fontsize=9, labelpad=1)
+    ax.set_ylabel("ΔY（mm）", fontsize=9, labelpad=1)
+    fig.text(.485, .149, "虚线半径 15 mm\n十字为零位质心", color=MUTED, fontsize=9.8, va="center")
+
+    _ = card(fig, (.621, .070, .341, .230), "24 点与路径")
+    ylines = (.240, .201, .161, .122)
+    low, high = geometry["ground_height_range_m"]
+    metrics = (f"TCP 离地     {low:.3f}–{high:.3f} m",
+               f"点位质心最大偏移     {geometry['max_com_shift_mm']:.2f} mm",
+               f"加重轨迹偏移上界     {points['paths']['sim']['maximum_path_com_shift_bound_mm']:.2f} mm",
+               "4 台相机在每个点均看到 4 球")
+    for y, line in zip(ylines, metrics):
+        fig.text(.636, y, line, fontsize=11.5)
+    save(fig, output, 4)
+
+
+def timeline(ax, join, labels=False):
+    ax.axvspan(join, 0, color="#f3c88b", alpha=.34, lw=0)
+    ax.axvspan(0, 2.5, color="#d7e7f4", alpha=.65, lw=0)
+    ax.axvspan(2.5, 3.5, color="#ccebdc", alpha=.85, lw=0)
+    for x, color in ((join, "#a46e37"), (0, "#41677b"), (2.5, GREEN), (3.5, GREEN)):
+        ax.axvline(x, c=color, lw=.8, ls="--")
+    if labels:
+        for x, label in ((join / 2, "收口"), (1.25, "等待 2.5 s"), (3.0, "取窗 1.0 s")):
+            ax.text(x, .94, label, ha="center", va="top", color=INK,
+                    transform=ax.get_xaxis_transform(), fontsize=10.5)
+
+
+def trajectory_plot(output, results):
+    run = json.loads((results / "run.json").read_text())
+    summary = json.loads((results / "summary.json").read_text())
+    raw = np.genfromtxt(results / "trace.csv", names=True, delimiter=",")
+    time = raw["time_after_arrival_s"]
+    v = np.array([raw[f"ref_v{i}_rad_s"] for i in range(1, 8)])
+    join = run["trace_reference"]["join_after_arrival_s"]
+    fig = sheet("连续平滑进近与到位采样",
+                "受扰动闭环仿真曲线  ·  AP / E 的第 1 次到位  ·  时间零点为发出到位事件")
+    card(fig, (.041, .446, .576, .394), "位置误差与等待窗口")
+    ax = fig.add_axes([.100, .508, .494, .270])
+    timeline(ax, join, labels=True)
+    ax.semilogy(time, np.maximum(raw["error_mm"], .001), c=INK, lw=1.65, label="TCP 三维位置误差")
+    ax.axhline(.05, c="#666480", ls=":", lw=1.4)
+    ax.text(1.51, .067, "0.05 mm", color="#666480", fontsize=9)
+    ax.set(xlim=(time[0], 3.5), ylim=(.001, max(raw["error_mm"]) * 5), ylabel="距离误差（mm）")
+    ax.set_xlabel("相对到位时间（s）", labelpad=4)
+    ax.grid(alpha=.62, which="major")
+    card(fig, (.041, .075, .576, .335), "7 轴指令速度与实际合速度")
+    ax = fig.add_axes([.100, .172, .494, .184])
+    timeline(ax, join)
+    for i, (line, color) in enumerate(zip(v, JOINT_COLORS), 1):
+        ax.plot(time, line, c=color, lw=1.35, label=f"J{i}")
+    ax.plot(time, raw["measured_speed_rad_s"], c=INK, ls=":", lw=1.45, label="实际合速度")
+    ax.set(xlim=(time[0], 3.5), ylabel="速度（rad/s）", xlabel="相对到位时间（s）")
+    ax.grid(alpha=.62)
+    ax.legend(loc="upper center", bbox_to_anchor=(.50, -.32), ncol=8, fontsize=9,
+              borderaxespad=0, frameon=False, handlelength=1.25, columnspacing=.85)
+
+    card(fig, (.642, .472, .320, .367), "收口放大 · 衔接时七轴都在运动")
+    ax = fig.add_axes([.700, .585, .234, .187])
+    timeline(ax, join)
+    for i, (line, color) in enumerate(zip(v, JOINT_COLORS), 1):
+        ax.plot(time, line, c=color, lw=1.45)
+    ax.set(xlim=(join - .15, .18), ylim=(-.053, .067), xlabel="相对到位时间（s）", ylabel="指令速度（rad/s）")
+    ax.grid(alpha=.61)
+    ax.text(join, .058, "衔接", color="#8a531d", fontsize=10, ha="center", va="center")
+    fig.text(.658, .509, "末段速度方向固定，接上后连续减速，到终点归零。", fontsize=10.5, color=MUTED)
+
+    card(fig, (.642, .075, .320, .363), "138 次到位的各轴力矩峰值")
+    ax = fig.add_axes([.698, .151, .229, .225])
+    used = np.array(summary["peak_torque_nm"])
+    fraction = used / TAU_MAX * 100
+    y = np.arange(7)
+    ax.barh(y, np.full(7, 100), height=.62, color="#eaf0f4")
+    ax.barh(y, fraction, height=.62, color=JOINT_COLORS)
+    ax.axvline(65, color=MUTED, lw=1, ls="--")
+    for j, (pc, nm) in enumerate(zip(fraction, used)):
+        ax.text(pc + 2., j, f"{nm:.2f} N·m", fontsize=9, va="center")
+    ax.set(yticks=y, yticklabels=[f"J{j}" for j in range(1, 8)], ylim=(6.6, -.6),
+           xticks=[0, 25, 50, 65, 100], xlim=(0, 100), xlabel="占 URDF 峰值力矩的比例（%）")
+    ax.tick_params(axis="both", labelsize=9, length=2)
+    fig.text(.658, .090, "虚线为软件预算 65%。", color=MUTED, fontsize=10)
+    save(fig, output, 5)
+
+
+def preview(output):
+    playback = Playback("rp", repeats=1)
+    dt = playback.plant.model.opt.timestep
+    while playback.index < 2:
+        playback.advance((playback.total_ticks - playback.visit_tick) * dt)
+    playback.advance(playback.move_ticks * dt + 1.0)
     model, data = playback.plant.model, playback.plant.data
-    view = playback_camera()
-    view.lookat[:], view.distance = [.18, -.18, .23], 1.23
-    shot, project = render(model, data, view, 1440, 840, playback)
-    fig = figure('MuJoCo 闭环预览', '演示进近中 · 彩色点为三阶段目标', (11.5, 7.25))
-    ax = panel(fig, [.055, .045, .89, .795], shot)
-    tag(ax, '手背四球', project(data.body('marker_M4').xpos), (-107, -25), offset=True)
-    save(fig, 'mujoco_arm_preview.png')
-
-
-def waypoint_views():
-    data = json.loads((ROOT / 'config/waypoints.json').read_text())
-    fig = figure('24 个测量点分布', 'TCP 位置 · 胸部基系 · 单位 mm', (11.5, 8))
-    layout = fig.add_gridspec(2, 2, left=.091, right=.95, top=.817, bottom=.135, wspace=.25, hspace=.42)
-    ax3 = fig.add_subplot(layout[0, 0], projection='3d')
-    axes = [fig.add_subplot(layout[index]) for index in [(0, 1), (1, 0), (1, 1)]]
-    dims = [(0, 1), (0, 2), (1, 2)]
-    for ax, title, (a, b) in zip(axes, ['俯视', '右侧', '正面'], dims):
-        ax.set(title=title, xlabel='XYZ'[a]+'（mm）', ylabel='XYZ'[b]+'（mm）')
-        ax.set_axisbelow(True)
-        ax.margins(.10)
-    ax3.set(title='三维分布', xlabel='X（mm）', ylabel='Y（mm）', zlabel='Z（mm）')
-    ax3.view_init(elev=23, azim=-62)
-    ax3.set_box_aspect((1, 1.05, 1.4))
-    handles = []
-    for stage, label, color, shape in STAGES:
-        rows = data[stage]
-        pts = np.array([row['target_position_m'] for row in rows]) * 1000
-        ax3.scatter(*pts.T, c=color, marker=shape, s=29, depthshade=False, edgecolors='white', linewidths=.4)
-        for view_index, (ax, (a, b)) in enumerate(zip(axes, dims)):
-            scatter = ax.scatter(pts[:, a], pts[:, b], c=color, marker=shape, label=label,
-                                 s=38 if stage != 'calib' else 22, edgecolors='white', linewidths=.5, zorder=3)
-            if ax is axes[0]:
-                handles.append(scatter)
-            if stage != 'calib':
-                for row, point in zip(rows, pts):
-                    point_id = row['point_id']
-                    label_offsets = [{'B': (5, -13)}, {'B': (6, -12)}, {'A': (-12, 6), 'D': (5, -12)}]
-                    ax.annotate(point_id, point[[a, b]], xytext=label_offsets[view_index].get(point_id, (4, 5)),
-                                textcoords='offset points', fontsize=9, color=color)
-    fig.legend(handles=handles, loc='lower center', bbox_to_anchor=(.51, .039), ncol=3, frameon=False)
-    save(fig, 'waypoints_3d_and_views.png')
+    wrist = data.body(WRIST)
+    center, R = wrist.xpos.copy(), wrist.xmat.reshape(3, 3).copy()
+    fig = sheet("MuJoCo 闭环仿真预览", "受扰动场景的真实渲染帧  ·  右臂已抵达 RP 的 B 点")
+    rect = card(fig, (.041, .126, .574, .718), "实验台、H2 全身与 24 个目标")
+    ax, project = inset(fig, rect, model, data, camera([.20, -.13, -.25], 2.44, 126, -12),
+                        overlay=playback, point_radius=.008, normalize_background=False)
+    callout(ax, project, [.58, -.43, -.312], "0.85 m 台面参考", (.58, .22), color="#315b67")
+    callout(ax, project, center, "B 点的实际腕部", (.06, .72))
+    rect = card(fig, (.640, .344, .322, .501), "同一帧 · 手背侧腕口")
+    direction = -R[:, 1] + .36 * R[:, 0] + .23 * R[:, 2]
+    az = np.rad2deg(np.arctan2(direction[1], direction[0])) + 180
+    el = -np.rad2deg(np.arcsin(direction[2] / np.linalg.norm(direction)))
+    ax, project = inset(fig, rect, model, data,
+                        camera(center + R @ [.063, -.033, .006], .33, az, el), normalize_background=False)
+    callout(ax, project, center + R @ [.067, -.011, .006], "黑色保留颈段", (.50, .17))
+    callout(ax, project, data.body("marker_M4").xpos, "−Y 侧四球", (.05, .84), color="#a3531d")
+    card(fig, (.640, .126, .322, .176), "局部颜色")
+    for i, (color, label) in enumerate((("#4b8abd", "蓝色手腕夹具"),
+                                        ("#d98135", "橙色支架 · 使用中间四孔"),
+                                        ("#9da96b", "四颗 Ø9.5 mm 反光球"))):
+        fig.text(.657, .249 - .044 * i, "●", color=color, fontsize=10.5, va="center")
+        fig.text(.681, .249 - .044 * i, label, fontsize=11, va="center")
+    stage_legend(fig, .077)
+    save(fig, output, 6)
 
 
 def main():
-    OUT.mkdir(exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results", type=Path, default=ROOT / "data/results/arm_experiment")
+    parser.add_argument("--out", type=Path, default=ROOT / "docs/images")
+    parser.add_argument("--figure", type=int, choices=range(1, 8), action="append")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         setup_font(temp)
-        h2_front()
-        model = mujoco.MjModel.from_xml_path(str(VISUAL_SCENE))
-        for index, body in enumerate(model.geom_bodyid):
-            if model.body(body).name.startswith(('head_', 'left_')) or model.body(body).name == BASE:
-                model.geom_group[index] = 3
-        data = mujoco.MjData(model)
-        mujoco.mj_forward(model, data)
-        direct_mount(model, data)
-        bracket(model, data)
-        preview()
-        waypoint_views()
+        args.out.mkdir(parents=True, exist_ok=True)
+        points = json.loads((ROOT / "config/waypoints.json").read_text())
+        cut = neck_data()
+        jobs = (
+            (overview, points["workcell"]), (wrist_tcp, cut), (direct_mount, cut),
+            (fixtures, bracket_data()), (spatial_poses, points), (trajectory_plot, args.results),
+        )
+        for i in args.figure or range(1, 8):
+            if i == 7:
+                preview(args.out)
+            else:
+                render_figure, values = jobs[i - 1]
+                render_figure(args.out, values)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

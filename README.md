@@ -1,6 +1,12 @@
 # 宇树 H2 右臂定位精度
 
-本项目用 OptiTrack 测量 H2 右臂的重复定位精度（RP）、绝对定位精度（AP）和点间距误差（AD）。配套 MuJoCo 场景可先演练完整实验。胸部基系为 `torso_link`，TCP 为 `right_wrist_yaw_link`。Wuji Hand 2.2 的细颈直装在右腕端口，四球支架装在手背 `−Y` 侧。
+本项目用 OptiTrack 测量 H2 右臂在化学实验台工位的重复定位精度（RP）、绝对定位精度（AP）和点间距误差（AD）。24 个目标按双脚固定站姿规划，可用 MuJoCo 演练 138 次有效到位。
+
+胸部基系为 `torso_link`。TCP 在右腕第 7 轴内部的旋转中心，沿当地 `+X` 前行 54.533 mm 到银白安装端面。Wuji Hand 2.2 保留带序列号与线缆槽的黑色颈段。四球支架朝后安装在手背 `−Y` 侧的中间四孔。
+
+24 个 TCP 目标离地 **1.104–1.380 m**。最新 138 次受扰动到位的最大 RP 为 **0.03520 mm**、标定 RMSE 为 **0.00715 mm**、最大 AP 为 **0.03003 mm**。全部在到位后 0.43 s 内进入 0.05 mm 误差带并保持到取窗结束。[实验结果与限位数据](docs/手臂控制与选点说明.md)
+
+![MuJoCo 闭环仿真预览](docs/images/07_MuJoCo仿真预览.png)
 
 ## 目录结构
 
@@ -9,7 +15,7 @@ models/
   h2/                      宇树官方 URDF 与网格清单
   wuji_hand2/               舞肌官方来源与右手模型快照
   bracket/                  原始 STEP、孔位与惯量、轻量 STL
-  assembled/                合成 URDF 与 MuJoCo 场景
+  assembled/               合成 URDF、颈段切面记录与 MuJoCo 场景
 config/                     控制、安装偏移、点位、仿真物理与相机
 scripts/
   view_sim.py               打开 MuJoCo 窗口，也可录视频或截图
@@ -25,13 +31,15 @@ data/                       原始记录、中间数据与分析结果
 tests/                      自动测试
 ```
 
-## 模型与安装
+## 装配、点位与轨迹
 
-| H2 正面坐标系 | 灵巧手直装与手背四球 |
+| 基系与整机 | 腕偏航轴内的 TCP |
 | --- | --- |
-| ![H2 正面坐标系](docs/images/h2_front_view_base_and_tcp.png) | ![Wuji 直装与手背四球](docs/images/h2_wuji_hand2_assembly.png) |
-| **MuJoCo 闭环预览** | **三阶段测量点位** |
-| ![MuJoCo 闭环预览](docs/images/mujoco_arm_preview.png) | ![24 个测量点分布](docs/images/waypoints_3d_and_views.png) |
+| ![H2 正面、侧面与立体坐标系](docs/images/01_H2坐标系与基系总览.png) | ![四视角右腕 TCP 位置](docs/images/02_右腕TCP位置特写.png) |
+| **绿圈、颈段与线缆槽** | **手背中间四孔与四球** |
+| ![灵巧手直装核对](docs/images/03_灵巧手直装核对.png) | ![手背中间四孔与四球支架](docs/images/04_手背中间四孔与四球支架.png) |
+| **化学工位与双脚支撑** | **连续进近与采样** |
+| ![化学工位点位与站立稳定](docs/images/05_化学工位点位与站立稳定.png) | ![连续平滑进近轨迹](docs/images/06_连续平滑进近轨迹.png) |
 
 ## 快速上手
 
@@ -59,9 +67,11 @@ python3 scripts/tools/fetch_wuji_hand2.py
 # 按实机顺序离线预检，然后可单独跑 138 次到位仿真和分析
 .venv/bin/python scripts/run_experiment.py --mode real --dry-run
 .venv/bin/python scripts/run_experiment.py --mode sim --evaluate
+.venv/bin/python scripts/tools/verify_sim.py --results data/results/arm_experiment
+.venv/bin/python scripts/tools/render_diagrams.py --results data/results/arm_experiment
 ```
 
-仿真默认将日志和 `summary.json` 写入 `data/results/arm_experiment/`。实机需安装宇树 H2 Python SDK，接好急停，按[手臂控制与选点说明](docs/手臂控制与选点说明.md)确认起始姿态与站位。将命令中的网卡名改为现场网卡。
+仿真默认将日志和 `summary.json` 写入 `data/results/arm_experiment/`。重绘配图需安装 Noto Sans CJK SC 字体。实机使用宇树 H2 Python SDK，接好急停后核对脚位、起始姿态和线缆，再填现场网卡名。[手臂控制与选点说明](docs/手臂控制与选点说明.md)
 
 ```bash
 .venv/bin/python scripts/run_experiment.py --mode real --interface enp2s0 --out data/raw

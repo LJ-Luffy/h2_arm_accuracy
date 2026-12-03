@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在四相机全可见的姿态中，选出 RP、标定和 AP 测量点。"""
+"""在化学实验台工位内，按整机质心、台面净空和四机视线选择 24 点。"""
 
 import argparse
 import json
@@ -13,30 +13,44 @@ sys.path.insert(0, str(ROOT / "src"))
 from h2_control.model import ArmKinematics
 from h2_control.geometry import SafetyGeometry, load_optics
 from h2_control.ik import solve_ik
+from h2_control.controller import DEFAULT_REAL_GAIN_SCALE, load_config
+from h2_control.experiment import near_target_rebound_m, preflight
+from h2_control.standing import (
+    BENCH_HEIGHT_M, BENCH_XY_M, MAX_COM_SHIFT_M, WORKCELL_MAX_M, WORKCELL_MIN_M, StandingGeometry,
+)
+from h2_control.trajectory import plan_approach
 
 
 def design(candidates=1400, seed=1729):
     arm = ArmKinematics()
     geo = SafetyGeometry(arm)
+    standing = geo.standing
+    heavy = StandingGeometry(arm, hand_mass_scale=1.2)
+    config = load_config()
+    real_config = {**config, "velocity": (np.asarray(config["velocity"]) * DEFAULT_REAL_GAIN_SCALE).tolist()}
     offset, cameras, markers = load_optics()
     rng = np.random.default_rng(seed)
     pool = []
     attempts = 0
-    while len(pool) < candidates and attempts < candidates * 40:
+    while len(pool) < candidates and attempts < candidates * 65:
         attempts += 1
         q = rng.uniform(
-            [-1.5, -1.05, -0.85, -0.25, -0.8, -0.28, -0.7],
-            [-0.2, -0.2, 0.85, 1.15, 0.8, 0.28, 0.7],
+            [-1.18, -1.02, -1.32, -0.68, -1.10, -0.289, -0.91],
+            [1.02, 0.10, 1.32, 1.12, 1.10, 0.289, 0.62],
         )
-        T = arm.fk(q)
+        frames = arm.frames(q)[0]
+        T = frames[-1]
         p = T[:3, 3]
+        if np.any(p < WORKCELL_MIN_M) or np.any(p > WORKCELL_MAX_M):
+            continue
+        _, _, shift, margin = heavy.metrics(q, frames)
+        if shift > .0135 or margin < .060:
+            continue
         quality = arm.quality(q)
-        if not (0.20 < p[0] < 0.56 and -0.66 < p[1] < -0.23 and 0.03 < p[2] < 0.57):
+        if quality["sigma_min"] < 0.075 or quality["limit_margin_deg"] < 16.5:
             continue
-        if quality["sigma_min"] < 0.10 or quality["limit_margin_deg"] < 16:
-            continue
-        clearance = geo.clearance(q)
-        if clearance < 0.025:
+        clearance = geo.clearance(q, frames)
+        if clearance < 0.028:
             continue
         vis = geo.camera_visibility(q, offset, cameras, markers)
         if not vis.all():
@@ -47,61 +61,89 @@ def design(candidates=1400, seed=1729):
     P = np.array([x[1][:3, 3] for x in pool])
     Q = np.array([x[0] for x in pool])
     used = []
+    initial = np.array([-.30, -.56, .30, .10, 0, 0, -.20])
 
-    def nearest(goal, avoid_distance=0.07):
-        dist = np.linalg.norm(P - np.array(goal), axis=1)
-        if used:
-            dist[
-                np.min(np.linalg.norm(P[:, None] - P[used], axis=2), axis=1)
-                < avoid_distance
-            ] = np.inf
-        i = int(np.argmin(dist))
-        if not np.isfinite(dist[i]):
-            raise ValueError(f"Insufficient separated candidates near {goal}")
-        used.append(i)
-        return i
+    def safe_edge(start, target):
+        tip = arm.fk(target)[:3, 3]
+        path = plan_approach(start, target, config, arm)
+        errors = []
+        for segment in path.segments:
+            for t in np.linspace(0, segment.duration, 21):
+                q = segment.sample(t)[0]
+                F = arm.frames(q)[0]
+                errors.append(np.linalg.norm(F[-1, :3, 3] - tip))
+                if (arm.limit_margin_deg(q) < 15.4 or geo.clearance(q, F) < .026
+                        or heavy.metrics(q, F)[2] > .0143):
+                    return False
+        if near_target_rebound_m(errors) > .001:
+            return False
+        # The slower main segment follows a slightly different curve because
+        # the blend meets the same terminal velocity. Check that order too.
+        real_path = plan_approach(start, target, real_config, arm)
+        errors = [np.linalg.norm(arm.fk(real_path.sample(t)[0])[:3, 3] - tip)
+                  for t in np.linspace(0, real_path.duration, 121)]
+        return near_target_rebound_m(errors) <= .001
 
-    rp = [
-        nearest(p)
-        for p in ([0.28, -0.31, 0.09], [0.44, -0.4, 0.27], [0.35, -0.56, 0.48])
-    ]
-    ap = [
-        nearest(p)
-        for p in ([0.43, -0.3, 0.12], [0.29, -0.54, 0.27], [0.47, -0.38, 0.46])
-    ]
-    # Balanced orientation excitation: six roll/pitch bins, three wrist yaw
-    # signs per bin. Spatial determinant + maximin separation within each bin.
+    def separation():
+        return np.min(np.linalg.norm(P[:, None] - P[used], axis=2), axis=1) if used else np.full(len(P), np.inf)
+
+    def pick(scores, sources, following=None):
+        for i in np.argsort(-scores):
+            if not np.isfinite(scores[i]):
+                break
+            if all(safe_edge(start, Q[i]) for start in sources) and (
+                following is None or safe_edge(Q[i], following)
+            ):
+                used.append(int(i))
+                return int(i)
+        raise ValueError("No separated candidate with safe connecting motion")
+
+    def triangle(goals):
+        indices = []
+        start = initial
+        for goal in goals:
+            score = -np.linalg.norm((P - goal) / [.21, .30, .32], axis=1)
+            score[separation() < .061] = -np.inf
+            i = pick(score, [start], Q[indices[0]] if len(indices) == 2 else None)
+            indices.append(i)
+            start = Q[i]
+        return indices
+
+    rp = triangle(np.array([[.23, -.27, -.07], [.365, -.37, .08], [.26, -.17, .194]]))
+    ap = triangle(np.array([[.32, -.33, -.015], [.41, -.18, .12], [.35, -.37, .198]]))
+    # Six roll/pitch bins, three yaw ranges per bin. Score spatial spread
+    # together with the information for the external translation/rotation
+    # and a possible three-axis correction to the marker offset.
     calib = []
-    features = np.column_stack((np.ones(len(P)), (P - P.mean(axis=0)) / 0.2))
+    centered = P - P.mean(axis=0)
+    features = np.column_stack((np.ones(len(P)), centered / .18))
+    skew = np.cross(centered[:, None], np.eye(3)).transpose(0, 2, 1)
+    aug = np.concatenate((np.tile(np.eye(3), (len(P), 1, 1)), -skew / .5,
+                          np.array([row[1][:3, :3] for row in pool])), axis=2)
+    aug_info = np.eye(9) * .15
     info = np.eye(4) * 0.03
-    for roll_sign in (-1, 1):
-        for pitch_level in (-1, 0, 1):
-            for yaw_level in (-1, 0, 1):
-                eligible = (
-                    (Q[:, 4] * roll_sign > 0.2)
-                    & (abs(Q[:, 5] - 0.20 * pitch_level) < 0.10)
-                    & (abs(Q[:, 6] - 0.5 * yaw_level) < 0.24)
-                )
-                sep = np.min(np.linalg.norm(P[:, None] - P[used], axis=2), axis=1)
-                eligible &= sep > 0.035
-                scores = np.einsum(
-                    "ni,ij,nj->n", features, np.linalg.inv(info), features
-                )
-                scores += 2 * np.minimum(sep, 0.2) / 0.2
-                scores[~eligible] = -np.inf
-                if not np.isfinite(scores).any():
-                    raise ValueError(
-                        "Insufficient orientation bins; increase candidates"
-                    )
-                i = int(scores.argmax())
-                used.append(i)
-                calib.append(i)
-                info += np.outer(features[i], features[i])
+    bins = [(roll, pitch, yaw) for roll in (-1, 1) for pitch in (-.20, 0, .20)
+            for yaw in (-.67, -.28, .16)]
+    for k, (roll, pitch, yaw) in enumerate(bins):
+        sep = separation()
+        eligible = ((Q[:, 4] * roll > .22) & (abs(Q[:, 5] - pitch) < .105)
+                    & (abs(Q[:, 6] - yaw) < .215) & (sep > .032))
+        spatial = np.einsum("ni,ij,nj->n", features, np.linalg.inv(info), features)
+        offset_info = np.linalg.slogdet(np.eye(3) + aug @ np.linalg.solve(aug_info, aug.transpose(0, 2, 1)))[1]
+        scores = np.log1p(spatial) + .35 * offset_info + 8 * np.minimum(sep, .14)
+        scores[~eligible] = -np.inf
+        starts = [Q[calib[-1]]] if calib else [initial, Q[rp[-1]]]
+        i = pick(scores, starts, Q[ap[0]] if k == len(bins) - 1 else None)
+        calib.append(i)
+        info += np.outer(features[i], features[i])
+        aug_info += aug[i].T @ aug[i]
 
     def records(indices, names, trials):
         out = []
         for i, name in zip(indices, names):
             q, T, quality, clearance, vis = pool[i]
+            xy, delta, shift, margin = standing.metrics(q)
+            _, _, heavy_shift, heavy_margin = heavy.metrics(q)
             # Solve from a genuinely displaced seed; verify independently of FK sampling.
             solution = solve_ik(
                 T,
@@ -120,6 +162,13 @@ def design(candidates=1400, seed=1729):
                     .as_quat()
                     .tolist(),
                     **quality,
+                    ground_height_m=float(T[2, 3] + standing.torso_height_m),
+                    com_ground_xy_m=xy.tolist(),
+                    com_shift_xy_mm=(delta * 1000).tolist(),
+                    com_shift_mm=shift * 1000,
+                    support_margin_mm=margin * 1000,
+                    com_shift_with_20pct_hand_mm=heavy_shift * 1000,
+                    support_margin_with_20pct_hand_mm=heavy_margin * 1000,
                     clearance_mm=clearance * 1000,
                     visible_markers_per_camera=vis.sum(axis=1).tolist(),
                     camera_count_per_marker=vis.sum(axis=0).tolist(),
@@ -147,15 +196,22 @@ def design(candidates=1400, seed=1729):
         ap=records(ap, "DEF", 20),
     )
     allrows = sum(rows.values(), [])
-    return dict(
-        schema_version=1,
+    result = dict(
+        schema_version=2,
         base_link="torso_link",
         tcp_link=arm.tcp_link,
         units="m,rad",
         selection_seed=seed,
         candidate_count=len(pool),
         attempts=attempts,
-        initial_q_rad=[-0.65, -0.55, 0, 0.4, 0, 0, 0],
+        initial_q_rad=initial.tolist(),
+        workcell=dict(torso_bounds_m=[WORKCELL_MIN_M.tolist(), WORKCELL_MAX_M.tolist()],
+                      torso_height_m=standing.torso_height_m, bench_height_m=BENCH_HEIGHT_M,
+                      bench_xy_m=BENCH_XY_M.tolist(), mass_kg=standing.mass_kg,
+                      zero_com_xy_m=standing.zero_com[:2].tolist(),
+                      support_polygon_xy_m=standing.support_xy.tolist(),
+                      sole_contacts_torso_m=[f.tolist() for f in standing.feet],
+                      max_com_shift_mm=MAX_COM_SHIFT_M * 1000),
         geometry=dict(
             span_m=np.ptp(P[used], axis=0).tolist(),
             calibration_span_m=np.ptp(K, axis=0).tolist(),
@@ -167,9 +223,21 @@ def design(candidates=1400, seed=1729):
             wrist_angle_span_deg=np.rad2deg(np.ptp(Q[calib, 4:], axis=0)).tolist(),
             min_limit_margin_deg=min(x["limit_margin_deg"] for x in allrows),
             min_clearance_mm=min(x["clearance_mm"] for x in allrows),
+            ground_height_range_m=[min(x["ground_height_m"] for x in allrows),
+                                   max(x["ground_height_m"] for x in allrows)],
+            min_support_margin_mm=min(x["support_margin_mm"] for x in allrows),
+            max_com_shift_mm=max(x["com_shift_mm"] for x in allrows),
+            max_com_shift_with_20pct_hand_mm=max(x["com_shift_with_20pct_hand_mm"] for x in allrows),
         ),
         **rows,
     )
+    result["paths"] = dict(
+        sim=preflight(result, config, hand_mass_scale=1.2),
+        continuous_order=preflight(result, real_config, reset_between_stages=False),
+    )
+    if any(p["max_rebound_after_tcp_within_5mm_mm"] > 1.0 for p in result["paths"].values()):
+        raise ValueError("Final trajectory returns past the near-target envelope")
+    return result
 
 
 def main():
@@ -181,7 +249,7 @@ def main():
     result = design(a.candidates, a.seed)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    print(json.dumps(result["geometry"], indent=2), flush=True)
+    print(json.dumps(dict(geometry=result["geometry"], paths=result["paths"]), indent=2), flush=True)
 
 
 if __name__ == "__main__":

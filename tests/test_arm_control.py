@@ -16,7 +16,7 @@ from h2_control.geometry import SafetyGeometry, box_gap, load_optics, ray_box
 from h2_control.ik import solve_ik
 from h2_control.trajectory import MinimumJerk, plan_approach
 from h2_control.controller import PrecisionController, load_config
-from h2_control.experiment import read_waypoints, schedule, validate_path
+from h2_control.experiment import near_target_rebound_m, read_waypoints, schedule, validate_path
 from h2_control.real import CommandGuard, RealBackend
 
 
@@ -129,11 +129,48 @@ class PlanningTests(unittest.TestCase):
             )
         self.assertEqual(paths[0].segments[-1].duration, paths[1].segments[-1].duration)
 
+    def test_continuous_approach_never_stops_at_the_splice_or_on_revisit(self):
+        target = np.array(self.points["rp"][1]["q_target_rad"])
+        offset = np.array(self.cfg["approach_offset_rad"])
+        for start in (self.points["initial_q_rad"], self.points["rp"][0]["q_target_rad"],
+                      target, target - offset):
+            path = plan_approach(start, target, self.cfg, self.arm)
+            blend, tail = path.segments
+            q0, v0, a0 = blend.sample(blend.duration)
+            q1, v1, a1 = tail.sample(0)
+            for a, b in zip((q0, v0, a0), (q1, v1, a1)):
+                np.testing.assert_allclose(a, b, atol=1e-13)
+            np.testing.assert_allclose(v1, 2 * offset / tail.duration, atol=1e-13)
+            self.assertGreater(np.linalg.norm(v1), .05)
+            samples = [path.sample(t) for t in np.linspace(0, path.duration, 801)]
+            v = np.array([v for _, v, _ in samples])
+            a = np.array([a for _, _, a in samples])
+            self.assertTrue(np.all(np.linalg.norm(v[1:-1], axis=1) > 1e-8))
+            self.assertTrue(np.all(abs(v) <= np.array(self.cfg["velocity"]) + 1e-10))
+            self.assertTrue(np.all(abs(a) <= np.array(self.cfg["acceleration"]) + 1e-10))
+            stop, speed, acceleration = path.sample(path.duration)
+            np.testing.assert_array_equal(stop, target)
+            np.testing.assert_array_equal(speed, np.zeros(7))
+            np.testing.assert_array_equal(acceleration, np.zeros(7))
+            tail_v = np.array([tail.sample(t)[1] for t in np.linspace(0, tail.duration, 201)])
+            self.assertTrue(np.all(tail_v[:-1] * offset > 0))
+            self.assertTrue(np.all(np.diff(abs(tail_v), axis=0) < 0))
+
     def test_approach_limit_rejection(self):
         with self.assertRaises(ValueError):
             plan_approach(
                 np.zeros(7), self.arm.lower + np.deg2rad(15), self.cfg, self.arm
             )
+
+    def test_ap_transfer_does_not_pass_the_target_early(self):
+        start, end = (p["q_target_rad"] for p in self.points["ap"][:2])
+        target = self.arm.fk(end)[:3, 3]
+        for scale in (1., .5):
+            cfg = {**self.cfg, "velocity": np.asarray(self.cfg["velocity"]) * scale}
+            path = plan_approach(start, end, cfg, self.arm)
+            errors = [np.linalg.norm(self.arm.fk(path.sample(t)[0])[:3, 3] - target)
+                      for t in np.linspace(0, path.duration, 801)]
+            self.assertLessEqual(near_target_rebound_m(errors), .001)
 
     def test_swept_path_and_invalid_path(self):
         q = self.points["rp"][0]["q_target_rad"]
@@ -160,9 +197,44 @@ class PlanningTests(unittest.TestCase):
         p = np.array([x["target_position_m"] for x in points])
         q = np.array([x["q_target_rad"] for x in points])
         s = np.linalg.svd(p - p.mean(0), compute_uv=False)
-        self.assertLess(s[0] / s[-1], 3.5)
-        self.assertTrue(np.all(np.ptp(p, axis=0) > 0.24))
-        self.assertTrue(np.all(np.rad2deg(np.ptp(q[:, 4:], axis=0)) > [60, 25, 60]))
+        self.assertLess(s[0] / s[-1], 2.5)
+        self.assertTrue(np.all(np.ptp(p, axis=0) > [.18, .24, .21]))
+        self.assertTrue(np.all(np.rad2deg(np.ptp(q[:, 4:], axis=0)) > [60, 25, 55]))
+
+    def test_whole_body_com_target_and_path_stability(self):
+        from h2_control.standing import MAX_COM_SHIFT_M, WORKCELL_MIN_M, WORKCELL_MAX_M, StandingGeometry
+        s = self.geo.standing
+        heavy = StandingGeometry(self.arm, hand_mass_scale=1.2)
+        tree = self.arm.tree
+        torso_z = tree.poses("pelvis")[0]["torso_link"][2, 3]
+        self.assertAlmostEqual(s.torso_height_m, 1.1618585374, places=9)
+        points = [p for stage in ("rp", "calib", "ap") for p in self.points[stage]]
+        for row in points:
+            q = np.array(row["q_target_rad"])
+            p = np.array(row["target_position_m"])
+            self.assertTrue(np.all((p >= WORKCELL_MIN_M) & (p <= WORKCELL_MAX_M)))
+            mass, center, _ = tree.aggregate("pelvis", dict(zip(self.arm.names, q)))
+            self.assertAlmostEqual(s.mass_kg, mass, places=12)
+            np.testing.assert_allclose(s.com(q), center - [0, 0, torso_z], atol=1e-14)
+            neck = tree.poses("pelvis", dict(zip(self.arm.names, q)))[0]["r_mount_neck"]
+            hand_mass, local_center, _ = tree.aggregate("r_mount_neck")
+            hand_center = neck[:3, :3] @ local_center + neck[:3, 3]
+            expected_loaded = (mass * center + .2 * hand_mass * hand_center) / (mass + .2 * hand_mass)
+            np.testing.assert_allclose(heavy.com(q), expected_loaded - [0, 0, torso_z], atol=1e-14)
+            xy, delta, shift, margin = s.metrics(q)
+            np.testing.assert_allclose(xy, row["com_ground_xy_m"], atol=1e-14)
+            np.testing.assert_allclose(delta * 1000, row["com_shift_xy_mm"], atol=1e-12)
+            self.assertLess(shift, MAX_COM_SHIFT_M)
+            self.assertGreater(margin, .06)
+            self.assertGreater(heavy.metrics(q)[3], .06)
+        start = self.points["initial_q_rad"]
+        for row in [*points[:3], points[0], *points[3:], points[-3]]:
+            path = plan_approach(start, row["q_target_rad"], self.cfg, self.arm)
+            for t in np.linspace(0, path.duration, 61):
+                _, _, shift, margin = heavy.metrics(path.sample(t)[0])
+                self.assertLess(shift, MAX_COM_SHIFT_M)
+                self.assertGreater(margin, .06)
+            start = row["q_target_rad"]
 
     def test_schedule_initial_and_counts(self):
         s = schedule(self.points["rp"], "rp")

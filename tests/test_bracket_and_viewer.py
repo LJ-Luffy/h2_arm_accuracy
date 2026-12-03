@@ -69,10 +69,11 @@ class BracketOfflineTests(unittest.TestCase):
                 np.testing.assert_allclose(I,p['inertia_com_kg_m2'],atol=1e-14)
                 self.assertTrue((np.linalg.eigvalsh(I)>0).all())
             self.assertAlmostEqual(tree.aggregate('right_wrist_yaw_link')[0] - tree.inertias['right_wrist_yaw_link'][0],
-                                   .6817066318281039, places=12)
-        self.assertEqual(CAD['selected_mount'], 'negative_y_rear_lower')
+                                   .7290046256732903, places=12)
+        self.assertEqual(CAD['selected_mount'], 'negative_y_rear_center')
         self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_wrist_mm'], 3)
-        self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_hand_mm'], 14)
+        self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_neck_mm'], 17)
+        self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_hand_mm'], 28)
         self.assertLess(CAD['brep_mating_check']['common_volume_mm3'], 1e-6)
 
     def test_batched_clearance_against_scalar_sat(self):

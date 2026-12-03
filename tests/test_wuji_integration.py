@@ -18,6 +18,7 @@ from build_models import build
 FULL=ROOT/'models/assembled/H2_wuji_hand2.urdf'
 RIGID=ROOT/'models/assembled/H2_wuji_hand2_rigid.urdf'
 SOURCE=ROOT/'models/wuji_hand2/source/right.urdf'
+NECK=json.loads((ROOT/'models/assembled/neck_cut.json').read_text())
 HAS_MUJOCO=importlib.util.find_spec('mujoco') is not None
 
 
@@ -56,8 +57,10 @@ class WujiOfflineTests(unittest.TestCase):
         self.assertAlmostEqual(full.aggregate('r_wrist')[0],.6188,places=14)
         for tree in (full, rigid):
             self.assertNotIn('r_mount', tree.links)
-            self.assertIsNone(tree.root.find("link[@name='r_mount']"))
-            self.assertEqual(tree.parent['r_wrist'].find('parent').get('link'), 'right_wrist_yaw_link')
+            self.assertEqual(tree.parent['r_wrist'].find('parent').get('link'), 'r_mount_neck')
+            self.assertEqual(tree.parent['r_mount_neck'].find('parent').get('link'), 'right_wrist_yaw_link')
+            self.assertAlmostEqual(tree.aggregate('r_mount_neck')[0],
+                                   .6188 + NECK['neck']['estimated_mass_kg'], places=14)
         self.assertEqual(sum(j.get('type')=='revolute' for j in full.root.findall('joint')),
                          sum(j.get('type')=='revolute' for j in rigid.root.findall('joint'))+20)
 
@@ -66,17 +69,23 @@ class WujiOfflineTests(unittest.TestCase):
         self.assertEqual(arm.tip_link, 'right_wrist_yaw_link')
         q = np.zeros(7)
         T = np.linalg.solve(arm.fk(q), arm.fk(q, 'r_wrist'))
-        np.testing.assert_allclose(T[:3, :3], [[0, 0, -1], [0, 1, 0], [1, 0, 0]], atol=1e-15)
+        cut_frame = np.linalg.solve(arm.fk(q), arm.fk(q, 'r_mount_neck'))
+        np.testing.assert_allclose(cut_frame[:3, :3], [[0, 0, -1], [0, 1, 0], [1, 0, 0]], atol=1e-15)
+        oem_frame = URDFTree(SOURCE).poses('r_mount')[0]['r_wrist']
+        np.testing.assert_allclose(T, cut_frame @ oem_frame, atol=1e-15)
         bounds = json.loads((ROOT/'models/assembled/mesh_bounds.json').read_text())
         end_x = bounds['right_wrist_yaw_link']['max'][0]
-        neck_z = bounds['r_wrist']['max'][2]
-        self.assertAlmostEqual(T[0, 3] - neck_z, end_x, places=14)
+        f = cut_frame @ np.array([0., 0., NECK['cut_z_mm'] / 1000, 1.])
+        self.assertAlmostEqual(f[0], end_x, places=14)
+        np.testing.assert_allclose(f[:3], NECK['h2_face_center_wrist_m'], atol=1e-14)
+        self.assertGreater(T[0, 3] - bounds['r_wrist']['max'][2] - end_x, .017)
         p = URDFTree(SOURCE).poses('r_wrist')[0]
         thumb = T[:3, :3] @ p['r_thumb_tip'][:3, 3]
         middle = T[:3, :3] @ p['r_middle_finger_tip'][:3, 3]
         self.assertGreater(thumb[2], middle[2] + .09)
         self.assertGreater(middle[0], .16)
         self.assertNotIn('r_mount', arm.tcp_links)
+        self.assertIn('r_mount_neck', arm.tcp_links)
         with self.assertRaises(ValueError):
             resolve_offset({'tcp_link': 'r_wrist', 'T_tcp_rb': {'xyz_m': [0, 0, 0], 'quat_xyzw': [0, 0, 0, 1]}}, arm)
         with self.assertRaises(ValueError):
@@ -252,6 +261,9 @@ class WujiPhysicsTests(unittest.TestCase):
             self.assertEqual(model.nq, dofs)
             self.assertNotIn('r_mount', [model.body(i).name for i in range(model.nbody)])
             self.assertNotIn('r_mount', [model.mesh(i).name for i in range(model.nmesh)])
+            if path.name.endswith('visual.xml'):
+                self.assertGreater(model.mesh('r_mount_neck').id, 0)
+                self.assertAlmostEqual(model.body('r_mount_neck').mass[0], NECK['neck']['estimated_mass_kg'])
 
 
 if __name__=='__main__':unittest.main()

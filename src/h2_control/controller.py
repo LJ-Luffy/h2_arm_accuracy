@@ -12,6 +12,7 @@ import yaml
 from .model import ArmKinematics, ROOT, TAU_MAX, vector
 
 MODES = ("pd_baseline", "pd_tuned", "pd_gravity", "adaptive_precision")
+DEFAULT_REAL_GAIN_SCALE = .5
 
 
 def load_config(path=None):

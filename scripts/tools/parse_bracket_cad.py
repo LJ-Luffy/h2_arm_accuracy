@@ -32,8 +32,8 @@ import trimesh
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'src'))
-from h2_accuracy.urdf_dynamics import URDFTree
-from build_models import BRACKET, DEFAULT_CONFIG, H2, WUJI, load_config, mount_pose
+from h2_accuracy.urdf_dynamics import URDFTree, origin
+from build_models import ASSEMBLED, BRACKET, DEFAULT_CONFIG, H2, WUJI, load_config, mount_pose, neck_data
 
 GENERATED = '# 以下球心和偏移由 scripts/tools/parse_bracket_cad.py 按 STEP 与球尺寸更新。'
 
@@ -260,28 +260,54 @@ def main():
         diameter_mm=diameter,mass_kg=cfg['marker_mass_kg']) for i,(s,a,c) in enumerate(zip(seat_points,axes,centers))}
 
     hand = URDFTree(WUJI)
-    hand_poses = hand.poses('r_wrist')[0]
+    hand_poses = hand.poses('r_mount')[0]
     hand_mount = mount_pose(mount)
+    cut = neck_data()
+    face_center = apply(hand_mount, [0, 0, cut['cut_z_mm'] / 1000])
+    face_offset_mm = (face_center - cut['h2_face_center_wrist_m']) * 1000
+    if np.max(abs(face_offset_mm)) > .001 or not np.allclose(hand_mount[:3, 2], [-1, 0, 0], atol=1e-9):
+        raise ValueError(f'颈段截面与 H2 腕端面未对齐：{face_offset_mm} mm')
     hand_vertices = []
     for name, pose in hand_poses.items():
-        mesh = hand.links[name].find('visual/geometry/mesh')
+        visual = hand.links[name].find('visual')
+        mesh = None if visual is None else visual.find('geometry/mesh')
         if mesh is None:
             continue
-        path = WUJI.parent.parent/'vendor/meshes/right'/Path(mesh.get('filename')).name
+        if name == 'r_mount':
+            path = ASSEMBLED / cut['neck']['mesh_file']
+        else:
+            path = WUJI.parent.parent/'vendor/meshes/right'/Path(mesh.get('filename')).name
         if not path.exists():
             raise FileNotFoundError(f'{path}。请先运行 scripts/tools/fetch_wuji_hand2.py')
-        hand_vertices.append(apply(hand_mount @ pose, trimesh.load(path).vertices))
+        vertices = apply(hand_mount @ pose @ origin(visual.find('origin')), trimesh.load(path).vertices)
+        if name == 'r_mount':
+            neck_bounds = np.array([vertices.min(axis=0), vertices.max(axis=0)])
+        else:
+            hand_vertices.append(vertices)
     vertices = np.vstack(hand_vertices)
     hand_bounds = np.array([vertices.min(axis=0), vertices.max(axis=0)])
-    direct_gap_mm = (hand_bounds[0, 0] - wrist.bounds[1, 0]) * 1000
+    direct_gap_mm = (neck_bounds[0, 0] - wrist.bounds[1, 0]) * 1000
     if abs(direct_gap_mm) > .001:
         raise ValueError(f'直装端面的轴向差为 {direct_gap_mm:.4f} mm')
+    # Both side exits in the tessellated neck, plus an outward allowance.
+    # This covers the plug next to the green seal; the free cable beyond it
+    # has no STEP geometry and must be dressed on the robot.
+    exits = []
+    for sign in (-1, 1):
+        corners = np.array(list(itertools.product([16 * sign, 36 * sign], [-4.55, 4.55],
+                                                  [-16, cut['cut_z_mm']])))
+        points = apply(hand_mount, corners * .001)
+        exits.append(np.array([points.min(axis=0), points.max(axis=0)]))
     checks = {
         'direct_mount_axial_gap_mm': max(0., direct_gap_mm),
         'clamp_to_hand_mm': clearance_bound(meshes['wrist_clamp'].bounds, hand_bounds),
         'holder_to_hand_mm': clearance_bound(meshes['marker_holder'].bounds, hand_bounds),
+        'holder_to_neck_mm': clearance_bound(meshes['marker_holder'].bounds, neck_bounds),
+        'holder_to_cable_exits_mm': min(clearance_bound(meshes['marker_holder'].bounds, box) for box in exits),
+        'clamp_to_neck_mm': clearance_bound(meshes['wrist_clamp'].bounds, neck_bounds),
         'holder_to_wrist_mm': clearance_bound(meshes['marker_holder'].bounds, wrist.bounds),
         'markers_to_hand_mm': min(clearance_bound([c-diameter/2000, c+diameter/2000], hand_bounds) for c in centers),
+        'markers_to_neck_mm': min(clearance_bound([c-diameter/2000, c+diameter/2000], neck_bounds) for c in centers),
         'markers_to_wrist_mm': min(clearance_bound([c-diameter/2000, c+diameter/2000], wrist.bounds) for c in centers),
     }
     if min(value for key, value in checks.items() if key != 'direct_mount_axial_gap_mm') <= 0:
@@ -297,10 +323,13 @@ def main():
     mating_check=dict(common_volume_mm3=volume.Mass(),surface_distance_mm=distance.Value())
     if mating_check['common_volume_mm3'] > 1e-6 or mating_check['surface_distance_mm'] > .001:
         raise ValueError(f'支架与夹具的贴合异常：{mating_check}')
-    report=dict(schema_version=2,brep_mating_check=mating_check,T_wrist_r_wrist=hand_mount,
+    report=dict(schema_version=3,brep_mating_check=mating_check,T_wrist_neck=hand_mount,
+        neck_cut_face_center_wrist_m=face_center, neck_cut_face_offset_mm=face_offset_mm,
+        T_wrist_r_wrist=hand_mount @ hand_poses['r_wrist'],
         T_wrist_clamp=Twc,T_clamp_holder=choice['T_clamp_holder'],
         T_wrist_holder=Twh,selected_mount=choice['id'],parts=records,candidates=choices,
-        wrist_registration=alignment,clearance_lower_bounds_mm=checks,markers=marker_records,pair_distances_mm=edges,
+        wrist_registration=alignment,clearance_lower_bounds_mm=checks,cable_exit_proxy_bounds_wrist_m=exits,
+        markers=marker_records,pair_distances_mm=edges,
         marker_seat_to_center_mm=height,marker_diameter_mm=diameter,bracket_parameters=cfg)
     for name, mesh in meshes.items():
         mesh.export(BRACKET / records[name]['mesh_file'])

@@ -49,7 +49,7 @@ def urdf_chain(path, base=BASE, tip=None):
     if tip is None:
         mounts = [link for link, joint in by_child.items()
                   if joint.get('type') == 'fixed' and joint.find('parent').get('link') == WRIST]
-        if HAND in mounts or 'r_wrist' in mounts or 'r_mount' in mounts:
+        if set(mounts) & {HAND, 'r_wrist', 'r_mount', 'r_mount_neck'}:
             tip = WRIST
         elif len(mounts) == 1:
             tip = mounts[0]  # H2 Plus mounts its palm as right_hand_C_MC.
@@ -130,8 +130,7 @@ class ArmModel:
             self._chain.append((parent, origin, axis))
         if len(self.joint_names) != 7:
             raise ValueError('Expected seven revolute joints in the H2 right arm')
-        last = self.joints[-1]
-        if parent != WRIST and (last['type'] != 'fixed' or last['parent'] != WRIST):
+        if WRIST not in links:
             raise ValueError(f'Expected {WRIST} or its fixed hand mount as the tip')
         self.tip_link = parent
         if self._urdf_tree is None:

@@ -63,7 +63,9 @@ class Playback:
         if self.index and stage!=self.visits[self.index-1][0]:
             self.plant.reset(self.points['initial_q_rad']);self.controller.reset();self.tick=0;self.trace.clear()
         self.goal=np.array(row['q_target_rad']);self.target=self.arm.fk(self.goal)[:3,3]
-        self.path=planned_path(self.plant.data.qpos[self.plant.qids],self.goal,self.cfg,self.arm)
+        start = (self.points['initial_q_rad'] if not self.index or stage != self.visits[self.index-1][0]
+                 else self.visits[self.index-1][1]['q_target_rad'])
+        self.path=planned_path(start,self.goal,self.cfg,self.arm)
         dt=self.plant.model.opt.timestep
         self.move_ticks=int(np.ceil(self.path.duration/dt/self.control_ticks))*self.control_ticks
         self.visit_tick=0;self.total_ticks=self.move_ticks+round(3.5/dt)+10
@@ -93,20 +95,20 @@ class Playback:
 
 def camera():
     cam=mujoco.MjvCamera();cam.type=mujoco.mjtCamera.mjCAMERA_FREE
-    cam.lookat[:]=[.18,-.18,.28];cam.distance=1.35;cam.azimuth=142;cam.elevation=-12
+    cam.lookat[:]=[.17,-.14,.025];cam.distance=1.65;cam.azimuth=140;cam.elevation=-13
     return cam
 
 
-def decorate(scene, playback):
+def decorate(scene, playback, point_radius=.004):
     """Target spheres, live target, actual TCP and bounded trajectory."""
     def geom(kind,size,pos,rgba):
         if scene.ngeom>=scene.maxgeom: return None
         g=scene.geoms[scene.ngeom];scene.ngeom+=1
         mujoco.mjv_initGeom(g,kind,np.asarray(size,dtype=float),np.asarray(pos,dtype=float),np.eye(3).ravel(),np.asarray(rgba,dtype=np.float32))
         return g
-    for stage,color in [('rp',[1,.55,.1,.55]),('calib',[.15,.65,1,.45]),('ap',[1,.2,.45,.55])]:
+    for stage,color in [('rp',[1,.56,.15,.85]),('calib',[.18,.72,1,.75]),('ap',[1,.27,.53,.85])]:
         for p in playback.points[stage]:
-            geom(mujoco.mjtGeom.mjGEOM_SPHERE,[.004]*3,p['target_position_m'],color)
+            geom(mujoco.mjtGeom.mjGEOM_SPHERE,[point_radius]*3,p['target_position_m'],color)
     geom(mujoco.mjtGeom.mjGEOM_SPHERE,[.008]*3,playback.target,[1,.2,.25,.65])
     geom(mujoco.mjtGeom.mjGEOM_SPHERE,[.004]*3,playback.tcp,[.1,1,1,1])
     pts=list(playback.trace)

@@ -8,6 +8,7 @@ import signal
 import sys
 import time
 import numpy as np
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -21,7 +22,7 @@ from h2_control.experiment import (
     writer,
 )
 from h2_control.model import ArmKinematics
-from h2_control.controller import load_config, PrecisionController, MODES
+from h2_control.controller import DEFAULT_REAL_GAIN_SCALE, load_config, PrecisionController, MODES
 
 
 def run_real(args, data, cfg):
@@ -38,7 +39,6 @@ def run_real(args, data, cfg):
     controller = PrecisionController(args.controller, cfg, arm, args.gain_scale)
     cfg = dict(cfg)
     cfg["startup_gain_scale"] = args.gain_scale
-    cfg["velocity"] = (np.asarray(cfg["velocity"]) * args.gain_scale).tolist()
     args.out.mkdir(parents=True, exist_ok=True)
     paths = []
     nominal = np.array(data["initial_q_rad"])
@@ -128,7 +128,7 @@ def main():
     p.add_argument("--out", type=Path, default=ROOT / "data/results/arm_experiment")
     p.add_argument("--estop-file", type=Path, help="存在时触发退出的本地急停信号文件")
     p.add_argument("--interface")
-    p.add_argument("--gain-scale", type=float, default=0.5)
+    p.add_argument("--gain-scale", type=float, default=DEFAULT_REAL_GAIN_SCALE)
     p.add_argument("--no-approach", action="store_true")
     p.add_argument("--evaluate", action="store_true")
     a = p.parse_args()
@@ -137,7 +137,18 @@ def main():
     a.controller = a.controller or cfg.get("mode", "adaptive_precision")
     if cfg["tcp_link"] != data["tcp_link"]:
         raise ValueError("Controller / waypoint TCP mismatch")
-    report = preflight(data, cfg, not a.no_approach, reset_between_stages=a.mode == "sim")
+    hand_scale = 1.
+    if a.mode == "sim":
+        profile = yaml.safe_load((ROOT / "config/sim_physics.yaml").read_text())["perturbed"]
+        if a.physics:
+            profile.update(yaml.safe_load(a.physics.read_text()).get("perturbed", {}))
+        hand_scale = profile["hand_mass_scale"]
+    else:
+        if not 0 < a.gain_scale <= 1:
+            p.error("--gain-scale 须在 (0, 1] 内")
+        cfg["velocity"] = (np.asarray(cfg["velocity"]) * a.gain_scale).tolist()
+    report = preflight(data, cfg, not a.no_approach, reset_between_stages=a.mode == "sim",
+                       hand_mass_scale=hand_scale)
     print(json.dumps(report, indent=2), flush=True)
     if a.dry_run:
         return

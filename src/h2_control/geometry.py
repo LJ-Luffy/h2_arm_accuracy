@@ -6,12 +6,14 @@ all downstream arm and hand boxes are tested against torso/head/pelvis/legs.
 This is a planning proxy, not certification of hardware or optical visibility.
 """
 
+import json
 import numpy as np
 import yaml
 from h2_accuracy.kinematics import read_offset
 from h2_accuracy.stl_utils import stl_triangles
 from h2_accuracy.urdf_dynamics import origin, numbers
 from .model import ROOT, vector
+from .standing import StandingGeometry, bench_box
 
 MOUNT_CONFIG = ROOT / 'config/mount_and_markers.yaml'
 CAMERAS_CONFIG = ROOT / 'config/cameras_sim.yaml'
@@ -68,12 +70,15 @@ class SafetyGeometry:
                 name == "torso_link"
                 or name == "pelvis"
                 or name.startswith(
-                    ("head_", "left_", "right_hip_", "right_knee_", "right_ankle_")
+                    ("head_", "waist_", "left_", "right_hip_", "right_knee_", "right_ankle_")
                 )
             ):
                 for box in self._boxes(name, base @ P[name]):
                     self.static.append(box)
                     self.body_names.append(name)
+        self.standing = StandingGeometry(arm)
+        self.static.append(bench_box(self.standing.torso_height_m))
+        self.body_names.append("lab_bench_top")
         self.optical_surfaces = {}
         for name in ('wrist_clamp', 'marker_holder'):
             triangles = stl_triangles(ROOT / 'models/bracket' / f'{name}.stl')
@@ -81,6 +86,9 @@ class SafetyGeometry:
             bottom, top = lo.min(axis=0), hi.max(axis=0)
             bound = ((bottom + top) / 2, np.eye(3), (top - bottom) / 2)
             self.optical_surfaces[name] = (triangles, lo, hi, bound)
+        assembly = json.loads((ROOT / 'models/bracket/assembly.json').read_text())
+        self.cable_exits = [((lo + hi) / 2, np.eye(3), (hi - lo) / 2) for lo, hi
+                            in np.asarray(assembly.get('cable_exit_proxy_bounds_wrist_m', [])).reshape(-1, 2, 3)]
         self.marker_radii = np.array([
             float(tree.links[f'marker_M{i}'].find('collision/geometry/sphere').get('radius'))
             for i in range(1, 5)
@@ -92,6 +100,18 @@ class SafetyGeometry:
                 if not anc[name]:
                     for box in self._boxes(name, T):
                         self.moving.append((i, name, box))
+        pivot_distances = np.r_[0., np.cumsum([np.linalg.norm(T[:3, 3]) for T in arm.origins[1:]])]
+        radii = np.array([pivot_distances[i] + np.linalg.norm(c) + np.linalg.norm(h)
+                          for i, _, (c, _, h) in self.moving] + [0.] * len(self.static))
+        self.motion_radius_m = float(radii.max())
+        count = len(self.moving)
+        pairs = [(k, count + s) for k, (i, _, _) in enumerate(self.moving)
+                 for s, name in enumerate(self.body_names) if not (i < 2 and name == 'torso_link')]
+        pairs += [(k, l) for k, (i, _, _) in enumerate(self.moving)
+                  for l, (j, _, _) in enumerate(self.moving)
+                  if (i <= 2 and j >= 5) or (i == 3 and j == 6)]
+        self.clearance_pairs = np.array(pairs).T
+        self.pair_motion_radii = radii[self.clearance_pairs].sum(axis=0)
 
     def _boxes(self, name, T):
         for c in self.arm.tree.links[name].findall("collision"):
@@ -108,14 +128,10 @@ class SafetyGeometry:
             for i, n, (c, r, h) in self.moving
         ]
 
-    def clearance(self, q):
-        boxes = self.moving_boxes(q)
+    def _separations(self, q, frames):
+        boxes = self.moving_boxes(q, frames)
         values=[b for _,_,b in boxes]+self.static
-        pairs=[(k,len(boxes)+s) for k,(i,_,_) in enumerate(boxes)
-               for s,n in enumerate(self.body_names) if not (i<2 and n=='torso_link')]
-        pairs += [(k,l) for k,(i,_,_) in enumerate(boxes) for l,(j,_,_) in enumerate(boxes)
-                  if (i<=2 and j>=5) or (i==3 and j==6)]
-        left,right=np.array(pairs).T
+        left, right = self.clearance_pairs
         centers=np.array([b[0] for b in values]);rotations=np.array([b[1] for b in values]);halves=np.array([b[2] for b in values])
         ra,rb=rotations[left],rotations[right]
         axes=np.concatenate((ra.transpose(0,2,1),rb.transpose(0,2,1),
@@ -125,7 +141,15 @@ class SafetyGeometry:
         gaps-=np.sum(abs(axes@ra)*halves[left,None,:],axis=2)
         gaps-=np.sum(abs(axes@rb)*halves[right,None,:],axis=2)
         gaps[lengths<1e-10]=-np.inf
-        return float(gaps.max(axis=1).min())
+        return gaps.max(axis=1)
+
+    def clearance(self, q, frames=None):
+        return float(self._separations(q, frames).min())
+
+    def swept_clearance(self, q, frames, half_interval_rad):
+        """Sampled SAT gap and distance lower bound through the adjacent half interval."""
+        gaps = self._separations(q, frames)
+        return float(gaps.min()), float(np.min(gaps - half_interval_rad * self.pair_motion_radii))
 
     def camera_visibility(self, q, offset, cameras, markers):
         frames = self.arm.frames(q)[0]
@@ -160,6 +184,9 @@ class SafetyGeometry:
                     inside[index] = False
                     continue
                 local_end = (endpoint - wrist[:3, 3]) @ wrist[:3, :3]
+                if any(ray_box(local_camera, local_end, box) for box in self.cable_exits):
+                    inside[index] = False
+                    continue
                 if any(ray_box(local_camera, local_end, bound) and ray_triangles(local_camera, local_end, tri, lo, hi)
                        for tri, lo, hi, bound in self.optical_surfaces.values()):
                     inside[index] = False

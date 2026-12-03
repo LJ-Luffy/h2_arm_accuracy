@@ -911,9 +911,31 @@
   </joint>
   <joint name="h2_wuji_direct_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
-    <child link="r_wrist" />
-    <origin xyz="0.060529362875968218 0 -0.00017221000000000001" rpy="0 -1.5707963267948966 0" />
+    <child link="r_mount_neck" />
+    <origin xyz="0.049532676935195918 -4.80325099051561e-05 1.7194714715236198e-05" rpy="0 -1.5707963267948966 0" />
   </joint>
+  <link name="r_mount_neck">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="r_mount_neck.stl" />
+      </geometry>
+      <material name="matte_black">
+        <color rgba="0 0 0 1" />
+      </material>
+    </visual>
+    <inertial>
+      <origin xyz="-0.0041607812589562762 -0.0015820732074755845 -0.023600791250459267" rpy="0 0 0" />
+      <mass value="0.047297993845186542" />
+      <inertia ixx="6.3881415894177362e-06" iyy="1.3025711238918748e-05" izz="1.2861207725971372e-05" ixy="-3.9232274686911077e-07" ixz="-2.3074342752855768e-06" iyz="-1.2156997783121068e-07" />
+    </inertial>
+    <collision>
+      <origin xyz="-0.0035075293853878975 -1.3224780559539795e-07 -0.023415988832712172" rpy="0 0 0" />
+      <geometry>
+        <box size="0.055765604600310326 0.034006398171186447 0.036831977665424349" />
+      </geometry>
+    </collision>
+  </link>
   <link name="r_wrist">
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -925,9 +947,9 @@
       </material>
     </visual>
     <inertial>
-      <origin xyz="0.004902044948004558 -0.0018709392168834165 -0.071621531912539518" rpy="0 0 0" />
-      <mass value="0.61880000000000013" />
-      <inertia ixx="0.0012918669141929043" iyy="0.0019345711266335209" izz="0.00075944902805294618" ixy="-0.00010044802150186565" ixz="-0.00017824604438858402" iyz="-0.00011856980820782942" />
+      <origin xyz="0.0049020449480045589 -0.0018709392168834167 -0.071621531912539532" rpy="0 0 0" />
+      <mass value="0.61880000000000002" />
+      <inertia ixx="0.0012918669141929041" iyy="0.0019345711266335205" izz="0.00075944902805294618" ixy="-0.00010044802150186565" ixz="-0.00017824604438858402" iyz="-0.00011856980820782943" />
     </inertial>
     <collision>
       <origin xyz="-0.0052440296858549118 -0.0004384191706776619 -0.037495037307962775" rpy="0 0 0" />
@@ -936,6 +958,11 @@
       </geometry>
     </collision>
   </link>
+  <joint name="r_wrist_fixed" type="fixed">
+    <origin xyz="0.00300045189842331 0 -0.0284982808511822" rpy="0 0 1.63383584583942E-05" />
+    <parent link="r_mount_neck" />
+    <child link="r_wrist" />
+  </joint>
   <link name="r_thumb_proximal">
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -1547,9 +1574,9 @@
   </joint>
   <link name="marker_holder">
     <inertial>
-      <origin xyz="0.03532005850466402 -0.041725245962383375 -0.0094373544567466616" rpy="0 0 0" />
+      <origin xyz="0.035362411071443667 -0.041725283868888588 0.00056251101124453777" rpy="0 0 0" />
       <mass value="0.013897229578057656" />
-      <inertia ixx="3.789951239736914e-06" iyy="4.0518529227317351e-06" izz="1.5220348403318783e-06" ixy="-1.9097685685557806e-07" ixz="3.0599376585247381e-07" iyz="-2.9049321963060553e-07" />
+      <inertia ixx="3.7899512397369148e-06" iyy="4.0518529227317351e-06" izz="1.5220348403318776e-06" ixy="-1.9097685685557828e-07" ixz="3.0599376585247164e-07" iyz="-2.9049321963060505e-07" />
     </inertial>
     <visual>
       <geometry>
@@ -1557,9 +1584,9 @@
       </geometry>
     </visual>
     <collision>
-      <origin xyz="0.02449298113587493 -0.055687020062451506 -0.0098557889432697703" rpy="0 0 0" />
+      <origin xyz="0.024535333702654604 -0.055687057968956719 0.00014407652472143984" rpy="0 0 0" />
       <geometry>
-        <box size="0.045008288765936107 0.045004430512527983 0.060173108242404932" />
+        <box size="0.045008288765936107 0.045004430512527983 0.060173108242404974" />
       </geometry>
     </collision>
   </link>
@@ -1591,7 +1618,7 @@
   <joint name="M1_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M1" />
-    <origin xyz="0.044486304837363926 -0.052950639701449156 0.017559258866635362" rpy="0 0 0" />
+    <origin xyz="0.0445286574041436 -0.052950677607954369 0.027559124334626553" rpy="0 0 0" />
   </joint>
   <link name="marker_M2">
     <inertial>
@@ -1616,7 +1643,7 @@
   <joint name="M2_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M2" />
-    <origin xyz="0.0044866796116166743 -0.052914839132143177 0.017728669961317684" rpy="0 0 0" />
+    <origin xyz="0.0045290321783963486 -0.052914877038648382 0.027728535429308913" rpy="0 0 0" />
   </joint>
   <link name="marker_M3">
     <inertial>
@@ -1641,7 +1668,7 @@
   <joint name="M3_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M3" />
-    <origin xyz="0.044253364675475873 -0.052950431214735541 -0.037440247847857225" rpy="0 0 0" />
+    <origin xyz="0.044295717242255492 -0.05295046912124076 -0.027440382379866034" rpy="0 0 0" />
   </joint>
   <link name="marker_M4">
     <inertial>
@@ -1666,6 +1693,6 @@
   <joint name="M4_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M4" />
-    <origin xyz="0.029226654548022157 -0.082936993985270713 -0.037376718687351346" rpy="0 0 0" />
+    <origin xyz="0.029269007114801775 -0.082937031891775925 -0.027376853219360141" rpy="0 0 0" />
   </joint>
 </robot>
