@@ -38,54 +38,89 @@ tests/                      自动测试
 | ![H2 正面、侧面与立体坐标系](docs/images/01_H2坐标系与基系总览.png) | ![四视角右腕 TCP 位置](docs/images/02_右腕TCP位置特写.png) |
 | **绿圈、颈段与线缆槽** | **手背中间四孔与四球** |
 | ![灵巧手直装核对](docs/images/03_灵巧手直装核对.png) | ![手背中间四孔与四球支架](docs/images/04_手背中间四孔与四球支架.png) |
-| **化学工位与双脚支撑** | **连续进近与采样** |
-| ![化学工位点位与站立稳定](docs/images/05_化学工位点位与站立稳定.png) | ![连续平滑进近轨迹](docs/images/06_连续平滑进近轨迹.png) |
+| **化学工位与双脚支撑** | **点位选取依据与范围** |
+| ![化学工位点位与站立稳定](docs/images/05_化学工位点位与站立稳定.png) | ![点位选取依据与范围](docs/images/08_点位选取依据与范围.png) |
+| **连续进近与采样** | **MuJoCo 闭环预览** |
+| ![连续平滑进近轨迹](docs/images/06_连续平滑进近轨迹.png) | ![MuJoCo 闭环仿真预览](docs/images/07_MuJoCo仿真预览.png) |
 
 ## 快速上手
 
-在项目根目录准备 Python 3.12 虚拟环境。数值仿真和离线预检可直接使用随仓库提供的模型。打开窗口、录视频或截图前，下载一次官方网格。
+在项目根目录准备 Python 3.12 虚拟环境（数值仿真和离线预检可直接使用随仓库提供的模型；打开 3D 窗口、录视频或截图前，需先下载一次官方网格）。
 
 ```bash
+# 1. 创建项目隔离虚拟环境（Python 3.12）
 uv venv --python 3.12
+
+# 2. 在虚拟环境中安装 MuJoCo、CAD/STEP 解析及绘图依赖
 uv pip install --python .venv/bin/python -r requirements-sim.txt
+
+# 3. 下载官方 Wuji Hand 2.2 和 H2 可视化网格到本地缓存（只需执行一次，不入 Git）
 python3 scripts/tools/fetch_wuji_hand2.py
 
-# 打开窗口循环播放，鼠标可旋转、缩放和平移
+# 4. 打开 MuJoCo 3D 交互窗口观看 H2 手臂移动过程（鼠标左/右键可旋转、平移，滚轮缩放）
+#    --stage 可选 demo / rp / calib / ap / all；--loop 表示循环播放；可加 --speed 2 倍速观看
 .venv/bin/python scripts/view_sim.py --stage demo --loop
 
-# 离屏录制前 10 秒，同时保存末帧
+# 5. 无窗口离屏录制演示视频（前 10 秒），同时保存末帧截图
+#    --duration 录制秒数，--record 输出 MP4 路径，--snapshot 输出 PNG 路径
 .venv/bin/python scripts/view_sim.py --stage demo --duration 10 \
   --record data/results/demo.mp4 --snapshot data/results/demo.png
 ```
 
 ## 日常使用
 
+### 1. 模型查看、预检与仿真
+
 ```bash
-# 查看关节、四球坐标和螺丝孔
+# 打印右臂 7 关节参数、手腕零位坐标、手背中间四孔对齐坐标和 M1–M4 球心位置
 .venv/bin/python scripts/inspect_model.py
 
-# 按实机顺序离线预检，然后可单独跑 138 次到位仿真和分析
+# 实机上电前的离线安全预检（不连接机器人，只检查 24 点与 28 条路径的净空、限位与站立质心）
 .venv/bin/python scripts/run_experiment.py --mode real --dry-run
+
+# 在 MuJoCo 物理仿真中跑完 138 次有效到位（阶段 1 RP → 阶段 2 标定 → 阶段 3 AP）
+# --evaluate 表示仿真结束后自动调用下方三个分析脚本并生成汇总 summary.json
 .venv/bin/python scripts/run_experiment.py --mode sim --evaluate
+
+# （可选维护命令）汇总核验仿真结果的误差、净空与力矩指标，输出 verification.json
 .venv/bin/python scripts/tools/verify_sim.py --results data/results/arm_experiment
+
+# （可选维护命令）在修改点位或控制参数后，按最新仿真日志重新绘制文档配图（需 Noto Sans CJK 字体）
 .venv/bin/python scripts/tools/render_diagrams.py --results data/results/arm_experiment
 ```
 
-仿真默认将日志和 `summary.json` 写入 `data/results/arm_experiment/`。重绘配图需安装 Noto Sans CJK SC 字体。实机使用宇树 H2 Python SDK，接好急停后核对脚位、起始姿态和线缆，再填现场网卡名。[手臂控制与选点说明](docs/手臂控制与选点说明.md)
+仿真默认将日志和 `summary.json` 写入 `data/results/arm_experiment/`。
+
+### 2. 实机执行
+
+实机需安装宇树 H2 Python SDK，接好急停后按 [手臂控制与选点说明](docs/手臂控制与选点说明.md) 核对脚位、起始姿态和线缆，再把 `--interface` 改为现场连接机器人的网卡名：
 
 ```bash
+# 通过 rt/arm_sdk 驱动实机按顺序执行三阶段动作，并保存机器人到位事件 events.csv 与关节日志 joints.csv
+# 实机默认以 50% 增益和 50% 速度安全起步（可通过 --gain-scale 调整），--out 为日志输出目录
 .venv/bin/python scripts/run_experiment.py --mode real --interface enp2s0 --out data/raw
 ```
 
-将三个 Take 导出为 `rp_mocap.csv`、`calib_mocap.csv`、`ap_mocap.csv`，准备现场刚体偏移 `data/raw/offset.yaml`。以下命令使用已和机器人日志对齐的动捕 CSV，三个阶段共用机器人时间轴。仿真日志自带用于该次运行的偏移。
+### 3. 动捕离线精度分析（三阶段）
+
+将三个阶段的 OptiTrack Take 分别导出为 `rp_mocap.csv`、`calib_mocap.csv`、`ap_mocap.csv`（已与机器人时间轴对齐），并准备好现场四球偏移文件 `data/raw/offset.yaml`（可基于 `config/mount_and_markers.yaml` 导出），依次执行：
 
 ```bash
 out=data/results/analysis
+
+# 阶段 1：计算 A/B/C 三点各 20 次的重复定位精度 RP，输出 rp_summary.csv 和三轴偏差曲线图
+#   --mocap 动捕 CSV，--events 机器人到位时刻 CSV，--out 结果输出目录
 .venv/bin/python scripts/eval_repeatability.py \
   --mocap data/raw/rp_mocap.csv --events data/raw/events.csv --out "$out/rp"
+
+# 阶段 2：用 K01–K18 共 18 个姿态标定动捕世界系与胸部基系的转换关系，输出 world_to_torso_calib.yaml 与留一误差
+#   --joints 机器人 7 关节实测反馈 CSV，--offset 右腕 TCP 到四球刚体的偏移 YAML
 .venv/bin/python scripts/calibrate_world_to_torso.py \
   --mocap data/raw/calib_mocap.csv --events data/raw/events.csv \
   --joints data/raw/joints.csv --offset data/raw/offset.yaml --out "$out/calib"
+
+# 阶段 3：计算独立三点 D/E/F 各 20 次的绝对定位精度 AP 与点间距误差 AD，输出 ap_summary.csv 和误差图
+#   --waypoints 理论目标点表 JSON，--calibration 阶段 2 算出的世界系↔胸部系标定文件
 .venv/bin/python scripts/eval_accuracy.py \
   --mocap data/raw/ap_mocap.csv --events data/raw/events.csv \
   --waypoints config/waypoints.json --offset data/raw/offset.yaml \
