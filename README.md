@@ -1,65 +1,168 @@
-# 宇树 H2 站立右手定位精度测试 · OptiTrack
+# 宇树 H2 站立右手定位精度测试（OptiTrack）
 
-用右臂七关节反馈和末端四球刚体，先测重复到位的散布，再标定动捕世界系与胸部系之间的变换，最后检验独立目标的绝对定位精度。本项目负责离线采样与分析。首次演练只需 Python 3.10+、NumPy、SciPy、Matplotlib 和 PyYAML。
+本项目用于完成 **宇树 H2 人形机器人站立状态下右手（右臂 7 关节）的定位精度离线评估**，基于 4 台 OptiTrack 动捕相机，覆盖三阶段实验流程：
 
-**模型以宇树官方腕部修复版为准。** 仓库内置 `assets/h2_official/H2.urdf`，固定在 `unitreerobotics/unitree_ros` 提交 `2ded279`（2026-11-04）。模型检查、演练和标定默认直接读取这份 URDF，也可显式选择由它导出的运动学 YAML。旧版和部分 vendor 文件的腕 pitch、yaw 原点沿父系 X 各错开 41.013 mm，零位时两处差异抵消，仅弯腕 pitch 0.5 rad 就会产生 **20.30 mm** 的手原点位置差。[官方模型来源和 SHA256](assets/h2_official/README.md) · [逐关节参数、STL 范围与偏移求法](docs/h2_model_and_stl_reference.md)
+1. **阶段 1（重复定位精度 RP）**：A / B / C 三点各跑 20 次，测右手反复去同一个点稳不稳。
+2. **阶段 2（外参标定）**：采集 15–18 个不同手臂姿态，求出「动捕世界系」到「H2 胸部基坐标系」的刚体变换。
+3. **阶段 3（绝对定位精度 AP）**：新选 D / E / F 三点各跑 20 次，算出右手实际位置相对理论目标的偏差。
 
-同一提交的 H2-A 与标准 H2 右臂链一致。H2 Plus 的七个转动关节也一致，固定手端 `right_hand_C_MC` 的 rpy 为 `1.57 0 1.57` rad。换型号时用 `--urdf` 检查实机对应的官方文件，用 `--model` 选择标定模型，并按所选手端重算装配偏移。[型号比较与 YAML 导出](docs/h2_model_and_stl_reference.md#官方型号与腕轴修复)
+本项目默认使用内置的宇树官方模型 [`assets/h2_official/H2.urdf`](assets/h2_official/H2.urdf)（[来源与校验](assets/h2_official/README.md)），运行仅需 Python 3.10+、`numpy`、`scipy`、`matplotlib`、`pyyaml`。
 
-## 运行三阶段分析
+![坐标系关系与三阶段工作流总览](docs/images/workflow_frames_overview.png)
 
-从项目根目录运行。下面先用内置模型生成一组带真值的练习数据。改用实测数据时，替换输入路径与偏移文件即可。演练数据里的关节角和偏移仅供离线计算。
+---
+
+## 一、先看图：基坐标系和 TCP 到底在哪？
+
+整个项目基于官方 `H2.urdf` 的右臂运动学链，你只需要记住 **两个坐标系原点** 和 **一个偏移量**：
+
+1. **基坐标系（`torso_link`）在哪？**
+   - 原点在 **腰部 pitch 旋转中心**（也就是机器人胸腔最底端的中心点 `(0, 0, 0)`）。
+   - 零位朝向（右手系）：**`+X` 朝正前方、`+Y` 朝机器人左侧、`+Z` 朝正上方**。
+   - 右臂正运动学（FK）和阶段 3 的目标坐标，全都以这个胸部坐标系为基准。
+2. **默认末端 TCP（`right_hand_link`）在哪？**
+   - 在右手掌根部基准处（距手掌最后端 `12.6 mm`，距指尖 `151.5 mm`），零位坐标为 `(310.7, -182.8, 91.3) mm`，三轴方向与胸部完全平行（`+X` 指向指尖方向、`+Y` 朝掌心/左侧、`+Z` 向上）。
+   - 它与手腕偏航中心（`right_wrist_yaw_link`）之间是刚性固定关系：任意姿态下，TCP 始终在手腕原点沿 `+X` 前方 `58.24 mm`、`Z` 方向 `-0.17 mm` 处，方向完全一致。
+3. **连接件偏移（`T_tcp_rb`）是什么？**
+   - 动捕相机跟踪的是装在右手上的 **4 球刚体原点（RB / Pivot）**，而不是手掌里的 TCP。
+   - `T_tcp_rb` 就是「从右手 TCP 原点指向 4 球刚体原点」的固定位置 + 朝向差。后续拿到连接件 3D 模型后填进配置文件即可由脚本自动算出。
+
+![H2 胸部基坐标系与右臂 7 关节示意图](docs/images/h2_base_and_right_arm.png)
+
+![右手末端 TCP 局部放大与 T_tcp_rb 偏移示意](docs/images/h2_hand_tcp_closeup.png)
+
+> 更详细的 7 关节参数、SDK 索引（`22–28`）、手掌 STL 尺寸以及拿到连接件 3D 模型后怎么算偏移，见 [docs/h2_model_and_stl_reference.md](docs/h2_model_and_stl_reference.md)。
+
+---
+
+## 二、目录结构与各文件夹用途
+
+```text
+h2_arm_accuracy/
+├── README.md                          # 本说明文档
+├── assets/                            # 3D 模型与官方 URDF 存放处
+│   ├── h2_official/                   # [内置只读] 宇树官方 H2.urdf、许可证与校验信息
+│   └── bracket_cad/                   # [你来放文件] 后续把 4 球连接件的 STL/STEP 放这里
+├── config/                            # 配置文件与模板
+│   ├── h2_right_arm_kinematics.yaml   # [内置参考] 从官方 H2.urdf 提取的右臂参数与 STL 尺寸
+│   ├── tcp_marker_offset.yaml         # [复制后填写] 右手 TCP → 4 球刚体偏移 T_tcp_rb 模板
+│   ├── waypoints_template.json        # [复制后填写] 给动作同学对接的 3 阶段点位表模板
+│   └── world_to_torso_calib.example.yaml # [格式示例] 阶段 2 外参标定输出文件的字段示例
+├── data/                              # 实验数据目录（实际数据已被 .gitignore 忽略，不入 Git）
+│   ├── raw/                           # [你来放文件] 现场录制的原始 CSV（mocap/events/joints）
+│   ├── processed/                     # [中间产物] 填好的偏移配置、算出的实测 T_tcp_rb 等
+│   └── results/                       # [自动生成] 三阶段分析输出的 CSV 表格、标定 YAML 和曲线图
+├── scripts/                           # [命令行入口] 日常运行直接调这 5 个脚本
+│   ├── inspect_h2_model.py            # 查看 H2 右臂参数、测连接件 STL 尺寸、算 T_tcp_rb
+│   ├── generate_demo_data.py          # 生成一套模拟数据，供本地 5 分钟演练跑通流程
+│   ├── eval_repeatability.py          # 阶段 1 入口：计算 3×20 重复定位精度（RP）
+│   ├── calibrate_world_to_torso.py    # 阶段 2 入口：用 15~18 组姿态标定世界系↔胸部外参
+│   ├── eval_accuracy.py               # 阶段 3 入口：计算 3×20 绝对定位精度（AP）与点间距（AD）
+│   └── _analysis_cli.py               # 三个阶段入口共用的命令行参数和元数据辅助模块
+├── src/h2_accuracy/                   # [核心源码] 二次开发主要改这里
+│   ├── kinematics.py                  # URDF 读取、右臂 7 关节 FK、4 球刚体配准求偏移
+│   ├── stl_utils.py                   # 纯 Python 读取二进制/ASCII STL 尺寸与质心
+│   ├── io_utils.py                    # 读取 Motive CSV / 简化 CSV / 关节与事件日志、时间窗平均
+│   ├── repeatability.py               # 阶段 1 算法（RP = mean(l) + 3s、峰峰值、前后漂移、画图）
+│   ├── calibration.py                 # 阶段 2 算法（Kabsch / 位姿联合精修 + 留一交叉验证 LOOCV）
+│   └── accuracy.py                    # 阶段 3 算法（去力臂还原 TCP、AP / AD / RP 计算、画图）
+├── docs/                              # 专题文档与配图
+│   ├── images/                        # 坐标系与工作流示意图
+│   ├── h2_model_and_stl_reference.md  # H2 关节参数表、手掌尺寸、连接件偏移计算步骤
+│   ├── optitrack_4cam_guide.md        # 4 台 OptiTrack 相机新手现场操作指南
+│   └── interface_with_arm_motion.md   # 给写手臂动作的同学看的数据对接格式
+└── tests/                             # [自动化测试] 改完代码跑测试确认没改坏（共 50 项）
+```
+
+---
+
+## 三、怎么使用
+
+### 1. 本地先演练一遍（不需要机器人和动捕）
+
+在项目根目录直接复制运行下面命令，5 秒内即可用模拟数据把全套三阶段流程跑通，结果会生成在 `data/results/demo/`：
 
 ```bash
+cd /home/nb2624/h2_arm_accuracy
+
+# 0) 查看内置官方 H2 右臂关节参数与零位 TCP 坐标
 python3 scripts/inspect_h2_model.py
+
+# 1) 生成一套模拟测试数据到 data/raw/demo
 D=data/raw/demo
 R=data/results/demo
 python3 scripts/generate_demo_data.py --out "$D"
 
-# 阶段 1：A、B、C 各 20 次；初始点 trial=0 单记
-python3 scripts/eval_repeatability.py --mocap "$D/rp/mocap.csv" \
-  --events "$D/rp/events.csv" --out "$R/rp"
+# 2) 阶段 1：重复定位精度 RP（A/B/C 各 20 次）
+python3 scripts/eval_repeatability.py \
+  --mocap "$D/rp/mocap.csv" --events "$D/rp/events.csv" --out "$R/rp"
 
-# 阶段 2：18 个姿态，用实测 q 预测四球原点，再拟合外参
-python3 scripts/calibrate_world_to_torso.py --mocap "$D/calib/mocap.csv" \
-  --events "$D/calib/events.csv" --joints "$D/calib/joints.csv" \
-  --offset "$D/offset.yaml" --out "$R/calib"
+# 3) 阶段 2：世界系 ↔ 胸部基系标定（18 个分散姿态）
+python3 scripts/calibrate_world_to_torso.py \
+  --mocap "$D/calib/mocap.csv" --events "$D/calib/events.csv" \
+  --joints "$D/calib/joints.csv" --offset "$D/offset.yaml" --out "$R/calib"
 
-# 阶段 3：D、E、F 各 20 次，将观察到的四球位姿还原为胸部系 TCP
-python3 scripts/eval_accuracy.py --mocap "$D/ap/mocap.csv" \
-  --events "$D/ap/events.csv" --waypoints "$D/waypoints.json" \
-  --offset "$D/offset.yaml" --calibration "$R/calib/world_to_torso_calib.yaml" --out "$R/ap"
-
-python3 -m unittest discover -s tests -v
+# 4) 阶段 3：绝对定位精度 AP（D/E/F 独立 3 点各 20 次）
+python3 scripts/eval_accuracy.py \
+  --mocap "$D/ap/mocap.csv" --events "$D/ap/events.csv" \
+  --waypoints "$D/waypoints.json" --offset "$D/offset.yaml" \
+  --calibration "$R/calib/world_to_torso_calib.yaml" --out "$R/ap"
 ```
 
-### 如何读结果
+### 2. 去实验室做真实实验（按顺序 4 步走）
 
-每次到位默认等待 2.5 s，取随后 1 s 的平均位置，同时用 Markley 法平均有效四元数。三阶段均可用 `--settle-s` 在 2–3 s 之间调整。时间零点与时钟速率须在采集侧对齐。实测 Motive CSV 可用 `--rigid-body H2_Right_4Ball` 明确指定刚体，三个阶段保持同一个定义。
+1. **架设并标定 4 台 OptiTrack 相机**
+   - 照着 [docs/optitrack_4cam_guide.md](docs/optitrack_4cam_guide.md) 摆放 4 台相机、挥棒标定、用 L-Frame 定世界原点、建立 4 球刚体（建议命名为 `H2_Right_4Ball`）。
+2. **拿到 4 球连接件 3D 模型后，算一次 `T_tcp_rb`**
+   - 把连接件模型放进 `assets/bracket_cad/`，复制 `config/tcp_marker_offset.yaml` 到 `data/processed/bracket_assembly.yaml`，填入连接件相对手掌的安装位置和 4 颗球的球心坐标，运行：
+     ```bash
+     python3 scripts/inspect_h2_model.py \
+       --offset data/processed/bracket_assembly.yaml \
+       --write-offset data/processed/tcp_marker_offset.yaml
+     ```
+   - 详细步骤见 [docs/h2_model_and_stl_reference.md#四拿到连接件后怎么算偏移-t_tcp_rb](docs/h2_model_and_stl_reference.md#四拿到连接件后怎么算偏移-t_tcp_rb)。
+3. **和写手臂动作的同学对接数据格式**
+   - 把 [docs/interface_with_arm_motion.md](docs/interface_with_arm_motion.md) 和 [config/waypoints_template.json](config/waypoints_template.json) 发给同学。
+   - 动作程序只需按约定保存 `waypoints.json`、到位时刻 `events.csv` 和 `rt/lowstate` 右臂 7 关节反馈 `joints.csv`（索引 `22–28`）；动捕端导出 Motive CSV（推荐勾选表头、World、Quaternion、Meters）。
+4. **把实测文件放到 `data/raw/<实验日期>/`，跑上面 3 条分析命令**
+   - 实测 Motive CSV 如含多个刚体，加上 `--rigid-body H2_Right_4Ball`。
+   - 每次到位默认等待 `2.5 s` 后取接下来 `1.0 s` 均值，可用 `--settle-s` 在 `2.0–3.0 s` 间调整。
+   - 阶段 2 如果想连同刚体姿态一起参与精修，可加 `--orientation-weight 0.05`（默认仅用位置拟合）。
+   - **重要**：阶段 2 标定完成后到阶段 3 测完之前，**不要动相机位置，也不要让机器人移动站位或转腰**。
 
-各阶段结果目录还包含 `run_metadata.yaml`，记录输入文件路径与 SHA256、实际选中的刚体、等待和取窗参数。阶段 2 的标定 YAML 另存所用模型路径和 `model_sha256`；直接使用 URDF 时该值校验 URDF，使用运动学 YAML 时校验该 YAML。自动识别出的刚体名也参与阶段 3 的一致性检查。简化 CSV 未提供刚体名时，需在采集记录中确认刚体身份。
+### 3. 输出结果看什么？
 
-| 阶段 | 参考点和算法 | 结果文件 |
-|---|---|---|
-| 1 · RP | W 系四球刚体原点。每个点单独计算到群心距离 $l_i$，取 $RP=\bar l+3s_l$，标准差分母为 19。另给出 XYZ 峰峰值和后十次相对前十次的群心漂移。刚体原点与 TCP 有偏移时，每次到位的腕姿差异也会影响这一项 RP。 | `rp_summary.csv`、60 行 `rp_visits.csv`、三轴曲线 `rp_deviations.png` |
-| 2 · 外参 | 在工作空间内分散采 15–18 个不同姿态。每个窗内逐帧用实测七关节角求 FK，乘安装偏移，再平均预测的胸部系刚体原点，与动捕原点作等尺度 Kabsch 配准。有四元数时可加 `--orientation-weight 0.05` 作位姿联合精修，示例权重为 0.05 m/rad，默认仅拟合位置。留一验证每次去掉一个姿态重拟合，再预测该点。 | `world_to_torso_calib.yaml`、逐点 `calib_residuals.csv`，含拟合与留一的 RMSE、最大误差 |
-| 3 · AP | 每个窗内先按逐帧姿态去除安装力臂，再平均 TCP 位置。在胸部系计算 20 次 TCP 群心减指令位置的三轴差、差值绝对量、$AP=\lVert\bar p-p_c\rVert_2$ 及本组三点各自的 RP。有目标和实测姿态时计算旋转夹角。每对点的 $AD_{ab}$ 取实测群心间距减目标间距，同时输出其绝对值。 | `ap_summary.csv`、60 行 `ap_visits.csv`、3 对 `ap_distances.csv`、`ap_errors.png` |
+| 阶段 | 输出目录中的主要文件 | 重点看哪些指标 |
+| :--- | :--- | :--- |
+| **阶段 1 · RP** | `rp_summary.csv`、`rp_visits.csv`、`rp_deviations.png` | `rp_mm`（$RP = \bar{l} + 3s_l$）、三轴峰峰值 `range_*_mm`、前后 10 次漂移 `drift_norm_mm` |
+| **阶段 2 · 标定** | `world_to_torso_calib.yaml`、`calib_residuals.csv` | 拟合 `rmse_mm` / `max_error_mm`、留一交叉验证 `loocv_rmse_mm` / `loocv_max_error_mm` |
+| **阶段 3 · AP** | `ap_summary.csv`、`ap_visits.csv`、`ap_distances.csv`、`ap_errors.png` | `ap_mm`（3D 绝对误差）、三轴偏差 `dx/dy/dz_mm`（实测 − 目标）、本组 `rp_mm`、点间距误差 `ad_mm` |
 
-列向量约定为 `T_A_B` 把 B 系坐标变到 A 系。阶段 2 拟合 `T_world_torso`，满足 `T_world_rb ≈ T_world_torso @ FK(q) @ T_tcp_rb`，拟合和留一残差的三轴符号均为世界系的“实测 − 预测”。阶段 3 使用逆向外参，计算 `T_torso_tcp = T_torso_world @ T_world_rb @ inv(T_tcp_rb)`，三轴偏差为胸部系的“实测 − 目标”。有非零安装力臂时，阶段 3 需要动捕姿态。坐标和外参平移用 m，报告误差用 mm，姿态误差用度。
+此外，每个阶段的输出目录都会自动生成 `run_metadata.yaml`，记录本次用到的全部输入路径、文件 SHA256、刚体名与时间窗参数，方便事后复盘追溯。
 
-## 到实验室后的接入顺序
+---
 
-1. **布相机并试录。** 用四个交叉视角覆盖实际右手工作区，完成 Wand 标定和 L-Frame 设地面。录一小段转腕，核对四个球的标签、遮挡、世界轴向、长度单位和时间戳。[四相机现场操作指南](docs/optitrack_4cam_guide.md)
-2. **拿到连接件 STL/STEP 后。** 保留 CAD 原点，把文件放入 `assets/bracket_cad/`。需重新测量 H2 手掌网格时，给检查脚本传入 `--mesh-dir` 和对应版本的官方 `meshes/` 目录。用手掌安装面和止转特征确定 `T_tcp_cad`，在偏移模板副本中填写 CAD 球心与 Motive 对应球心。执行 `python3 scripts/inspect_h2_model.py --offset 装配.yaml --write-offset 实测偏移.yaml`，用独立姿态复核四球残差及 Pivot 的原点和三根轴，再把实测结果用作阶段 2、3 的 `--offset`。[偏移模板](config/tcp_marker_offset.yaml) · [装配操作步骤](docs/h2_model_and_stl_reference.md)
-3. **拿到动作脚本后。** 在同一份点表填入三阶段指令点，AP 的三个目标与前两阶段独立。动作端记录到位事件和 `rt/lowstate` 实测七关节角，按 Take 对齐时间。AP 的理论坐标来自事先保存的指令目标。先用短 Take 跑通读取、窗口和点号检查。[给动作同学的接口](docs/interface_with_arm_motion.md) · [点位模板](config/waypoints_template.json)
-4. **从标定转到 AP 时。** 保持相机、刚体定义、站位与胸部朝向一致，两阶段前后用同一姿态复测。单个手部刚体无法分离胸部晃动与手臂误差；若复核偏差超过实验允许范围，恢复站姿并重新标定。用 RP、标定残差及 LOOCV 一起解释 AP。
+## 四、怎么开发与扩展
 
-## 目录
+### 1. 代码模块分工（想改什么直接去对应文件）
 
-| 路径 | 内容 |
-|---|---|
-| `config/` | 官方 URDF 的运动学与 STL 尺寸快照、偏移与点位模板、标定结果格式示例 |
-| `assets/h2_official/`、`assets/bracket_cad/` | 固定版本官方 H2 URDF、来源说明及待装配的 CAD 文件 |
-| `src/h2_accuracy/`、`scripts/` | FK、STL、采样与统计实现，五个命令行入口 |
-| `docs/`、`tests/` | 三份现场/模型/对接文档和流水线、几何、解析、命令行回归验证 |
-| `data/raw/`、`data/processed/`、`data/results/` | 原始 Take/日志、已核验的偏移等中间数据、分析表图；运行产物由 Git 忽略 |
+- **改运动学 / 换 TCP 连杆 / 改 4 球配准**：看 [`src/h2_accuracy/kinematics.py`](src/h2_accuracy/kinematics.py)
+  - 坐标变换统一采用列向量约定：`T_A_B` 把 B 系坐标变到 A 系（`p_A = R_A_B @ p_B + t_A_B`），内部长度全用 **米（m）**，输出报表才换算成 **毫米（mm）** 和 **度（deg）**。
+  - 想把 TCP 从默认 `right_hand_link` 换成手腕中心 `right_wrist_yaw_link`：只需在偏移 YAML 和 `waypoints.json` 里把 `tcp_link` 改成 `right_wrist_yaw_link` 即可，不用改代码。
+- **改 Motive CSV 或 ROS 2 / VRPN 数据读取**：看 [`src/h2_accuracy/io_utils.py`](src/h2_accuracy/io_utils.py)
+  - `read_mocap()` 已同时支持 Motive 多行表头 Take CSV 和简化单刚体 CSV；如需直接接入新的采集日志格式，在这里加解析函数即可。
+- **改评估指标、统计公式或出图样式**：
+  - 阶段 1 RP 与画图：[`src/h2_accuracy/repeatability.py`](src/h2_accuracy/repeatability.py)
+  - 阶段 2 外参求解与 LOOCV：[`src/h2_accuracy/calibration.py`](src/h2_accuracy/calibration.py)
+  - 阶段 3 AP / AD 计算：[`src/h2_accuracy/accuracy.py`](src/h2_accuracy/accuracy.py)
+- **新增命令行参数或脚本入口**：看 [`scripts/`](scripts/) 下的各入口脚本及 [`scripts/_analysis_cli.py`](scripts/_analysis_cli.py)。
+
+### 2. 开发调试与回归测试
+
+不需要安装 editable 包，所有脚本和测试都会自动把 `src/` 加入导入路径。每次修改代码后，在项目根目录执行：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg python3 -m unittest discover -s tests -v
+```
+
+当前仓库包含 **50 项自动化测试**（涵盖 FK 与几何回归、Motive/STL 解析回归、CLI 端到端与跨机隔离测试），全部绿灯即可放心提交。
