@@ -1,7 +1,10 @@
 """System-Python control math and transport safety regression tests."""
 
+from itertools import combinations
+import json
 from pathlib import Path
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -205,6 +208,62 @@ class PlanningTests(unittest.TestCase):
                     np.testing.assert_allclose(p[metric], value, atol=1e-12)
         self.assertEqual(visible_rays, 384)
 
+    def test_rp_ap_orientation_diversity_matches_fk(self):
+        for stage in ("rp", "ap"):
+            lo, hi = waypoint_joint_bounds(stage)
+            np.testing.assert_array_equal(lo[4:], [-45, -15, -25])
+            np.testing.assert_array_equal(hi[4:], [15, 15, 25])
+            points = self.points[stage]
+            rotations = [self.arm.fk(p["q_target_rad"])[:3, :3] for p in points]
+            observed = self.points["geometry"][f"{stage}_orientation"]
+            angles = []
+            for (i, j), pair in zip(combinations(range(3), 2), observed["pairs"], strict=True):
+                a, b = rotations[i], rotations[j]
+                geodesic = Rotation.from_matrix(a.T @ b).magnitude() * 180. / np.pi
+                normal = np.rad2deg(np.arccos(np.clip(a[:, 1] @ b[:, 1], -1., 1.)))
+                fingers = np.rad2deg(np.arccos(np.clip(a[:, 0] @ b[:, 0], -1., 1.)))
+                self.assertEqual((pair["point_a"], pair["point_b"]),
+                                 (points[i]["point_id"], points[j]["point_id"]))
+                np.testing.assert_allclose([pair["orientation_deg"], pair["back_of_hand_deg"],
+                                            pair["finger_direction_deg"]],
+                                           [geodesic, normal, fingers], atol=1e-10, rtol=0.)
+                self.assertGreaterEqual(geodesic, 45.)
+                self.assertGreaterEqual(normal, 20.)
+                self.assertGreaterEqual(fingers, 35.)
+                angles.append([geodesic, normal, fingers])
+            o, n, f = np.array(angles).T
+            self.assertGreaterEqual(n.max(), 35.)
+            elev = np.rad2deg(np.arcsin([-r[2, 1] for r in rotations]))
+            self.assertGreaterEqual(np.ptp(elev), 25.)
+            np.testing.assert_allclose(observed["back_of_hand_elevation_range_deg"], [elev.min(), elev.max()])
+            self.assertAlmostEqual(observed["back_of_hand_elevation_span_deg"], np.ptp(elev))
+            np.testing.assert_allclose([observed["min_pair_orientation_deg"], observed["min_pair_back_of_hand_deg"],
+                                        observed["max_pair_back_of_hand_deg"], observed["min_pair_finger_direction_deg"]],
+                                       [o.min(), n.min(), n.max(), f.min()])
+
+    def test_waypoint_loader_rejects_a_redundant_measurement_orientation(self):
+        a, b, c = self.points["rp"]
+        redundant = {**self.points, "rp": [a, dict(a, point_id=b["point_id"]), c]}
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "waypoints.json"
+            path.write_text(json.dumps(redundant))
+            with self.assertRaisesRegex(ValueError, "rp: min_pair_orientation_deg"):
+                read_waypoints(path)
+
+    def test_calibration_transfer_projection_records_the_worst_camera(self):
+        audit = self.points["geometry"]["calibration_transfer_projection"]
+        calibration = {p["point_id"]: np.array(p["q_target_rad"]) for p in self.points["calib"]}
+        expected = list(zip(calibration, list(calibration)[1:]))
+        self.assertEqual([(p["from_point"], p["to_point"]) for p in audit["transfers"]], expected)
+        worst = min(audit["transfers"], key=lambda p: p["min_camera_2d_sep_diameters"])
+        self.assertEqual(worst, audit["worst_transfer"])
+        a, b = (calibration[worst[k]] for k in ("from_point", "to_point"))
+        q = a + worst["joint_path_fraction"] * (b - a)
+        optics = load_optics()
+        observation = self.geo.camera_observation_quality(q, *optics)
+        self.assertAlmostEqual(worst["min_camera_2d_sep_diameters"], observation["min_camera_2d_sep_diameters"])
+        self.assertEqual(worst["camera"], optics[1][np.argmin(observation["camera_2d_sep_diameters"])]["name"])
+
     def test_calibration_geometry_and_orientation_excitation(self):
         points = self.points["calib"]
         p = np.array([x["target_position_m"] for x in points])
@@ -254,6 +313,8 @@ class PlanningTests(unittest.TestCase):
             self.assertGreaterEqual(p["minimum_path_clearance_bound_mm"], 15)
             self.assertGreaterEqual(p["minimum_path_limit_margin_bound_deg"], 15)
             self.assertLessEqual(p["max_rebound_after_tcp_within_50mm_mm"], .001)
+            self.assertGreaterEqual(p["minimum_path_back_of_hand_z_bound"], 0)
+            self.assertLessEqual(p["maximum_path_back_of_hand_y_bound"], -.15)
 
     def test_schedule_initial_and_counts(self):
         for stage, names in (("rp", "ABC"), ("ap", "DEF")):

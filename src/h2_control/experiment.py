@@ -25,12 +25,53 @@ MIN_POINT_LIMIT_MARGIN_DEG = 16.5
 MAX_CALIB_CONDITION = 2.2
 MAX_BACK_OF_HAND_Y = -.15
 MIN_BACK_OF_HAND_Z = 0.
+MIN_PAIR_ORIENTATION_DEG = 45.
+MIN_PAIR_HAND_NORMAL_DEG = 20.
+MIN_PAIR_FINGER_DIRECTION_DEG = 35.
+MIN_HAND_NORMAL_SPREAD_DEG = 35.
+MIN_HAND_ELEVATION_SPAN_DEG = 25.
 
 
 def waypoint_joint_bounds(stage):
     """Seven natural-work joint intervals in degrees."""
-    wrist = ([-45, -15, -25], [15, 15, 25]) if stage == "calib" else ([-20, -12, -20], [15, 12, 20])
-    return np.array([[-60, -55, -35, -35, *wrist[0]], [15, -5, 35, 90, *wrist[1]]])
+    if stage not in STAGES:
+        raise ValueError(f"Unknown waypoint stage: {stage}")
+    return np.array([[-60, -55, -35, -35, -45, -15, -25], [15, -5, 35, 90, 15, 15, 25]])
+
+
+def waypoint_orientation_angles_deg(first, second):
+    """Geodesic rotation angle, back-of-hand angle (−Y), and finger angle (+X)."""
+    axis_cos = np.sum(first * second, axis=-2)
+    cos = np.stack(((axis_cos.sum(axis=-1) - 1.) / 2., axis_cos[..., 1], axis_cos[..., 0]), axis=-1)
+    return np.rad2deg(np.arccos(np.clip(cos, -1., 1.)))
+
+
+def waypoint_orientation_geometry(point_ids, rotations):
+    rotations = np.asarray(rotations)
+    i, j = np.triu_indices(len(rotations), k=1)
+    angles = waypoint_orientation_angles_deg(rotations[i], rotations[j])
+    elevations = np.rad2deg(np.arcsin(np.clip(-rotations[:, 2, 1], -1., 1.)))
+    return dict(
+        pairs=[dict(point_a=point_ids[a], point_b=point_ids[b], orientation_deg=float(o),
+                    back_of_hand_deg=float(n), finger_direction_deg=float(f))
+               for a, b, (o, n, f) in zip(i, j, angles)],
+        min_pair_orientation_deg=float(angles[:, 0].min()),
+        min_pair_back_of_hand_deg=float(angles[:, 1].min()),
+        max_pair_back_of_hand_deg=float(angles[:, 1].max()),
+        min_pair_finger_direction_deg=float(angles[:, 2].min()),
+        back_of_hand_elevation_range_deg=[float(elevations.min()), float(elevations.max())],
+        back_of_hand_elevation_span_deg=float(np.ptp(elevations)),
+    )
+
+
+def orientation_criteria():
+    return dict(
+        min_pair_orientation_deg=MIN_PAIR_ORIENTATION_DEG,
+        min_pair_back_of_hand_deg=MIN_PAIR_HAND_NORMAL_DEG,
+        max_pair_back_of_hand_deg=MIN_HAND_NORMAL_SPREAD_DEG,
+        min_pair_finger_direction_deg=MIN_PAIR_FINGER_DIRECTION_DEG,
+        back_of_hand_elevation_span_deg=MIN_HAND_ELEVATION_SPAN_DEG,
+    )
 
 
 def acceptable_observation(quality):
@@ -53,6 +94,7 @@ def read_waypoints(path=None):
     ids = set()
     allp = []
     for stage, count in [("rp", 3), ("calib", 18), ("ap", 3)]:
+        rotations = []
         if len(data[stage]) != count:
             raise ValueError(f"{stage}: wrong count")
         for row in data[stage]:
@@ -89,6 +131,12 @@ def read_waypoints(path=None):
             if stage == "ap" and min(np.linalg.norm(T[:3, 3] - p) for p in allp) < 0.02:
                 raise ValueError("AP must be independent")
             allp.append(T[:3, 3])
+            rotations.append(T[:3, :3])
+        if data.get("schema_version", 1) >= 4 and stage in ("rp", "ap"):
+            orientation = waypoint_orientation_geometry([r["point_id"] for r in data[stage]], rotations)
+            for metric, minimum in orientation_criteria().items():
+                if orientation[metric] < minimum:
+                    raise ValueError(f"{stage}: {metric} below {minimum:g}°")
     if natural:
         calib = np.array([row["target_position_m"] for row in data["calib"]])
         if np.linalg.cond(calib - calib.mean(axis=0)) > MAX_CALIB_CONDITION:
@@ -131,6 +179,7 @@ def path_metrics(trajectory, model, geo, margin_deg=15.0, clearance=0.015, stand
     min_gap = swept_gap = min_limit = min_support = np.inf
     max_shift = 0.
     ray_checks = 0
+    hand_z_bound, hand_y_bound = np.inf, -np.inf
     max_v, max_a = np.zeros(7), np.zeros(7)
     load_cases = (standing,) if standing is geo.standing else (geo.standing, standing)
     target = model.fk(trajectory.end)[:3, 3]
@@ -151,6 +200,12 @@ def path_metrics(trajectory, model, geo, margin_deg=15.0, clearance=0.015, stand
             max_shift = max(max_shift, shift)
             min_support = min(min_support, support)
         if optics is not None:
+            hand_normal = -frames[-1, :3, 1]
+            # Unit normal displacement is bounded by the sum of upstream joint travel.
+            hand_z_bound = min(hand_z_bound, hand_normal[2] - half_interval)
+            hand_y_bound = max(hand_y_bound, hand_normal[1] + half_interval)
+            if hand_z_bound < MIN_BACK_OF_HAND_Z or hand_y_bound > MAX_BACK_OF_HAND_Y:
+                raise ValueError(f"Path hand normal outside the right/up envelope at {t:.3f} s")
             visible = geo.camera_visibility(q, *optics, frames=frames)
             if not visible.all():
                 raise ValueError(f"Path camera occlusion: {visible.sum()}/{visible.size} at {t:.3f} s")
@@ -174,6 +229,8 @@ def path_metrics(trajectory, model, geo, margin_deg=15.0, clearance=0.015, stand
         max_com_shift_m=max_shift, max_com_shift_bound_m=max_shift + com_guard,
         min_support_margin_m=min_support, min_support_margin_bound_m=min_support - com_guard,
         max_velocity_rad_s=max_v, max_acceleration_rad_s2=max_a,
+        min_back_of_hand_z_bound=hand_z_bound if optics is not None else None,
+        max_back_of_hand_y_bound=hand_y_bound if optics is not None else None,
         near_target_rebound_m=near_target_rebound_m(tcp_errors),
     )
 
@@ -208,7 +265,7 @@ def preflight(data, cfg, *, reset_between_stages=True, hand_mass_scale=1.,
             duration += cache[key][0] + settle + window
             start = target
     checks = [metrics for _, metrics in cache.values()]
-    return dict(
+    result = dict(
         unique_paths=len(cache),
         minimum_path_clearance_mm=min(m["clearance_m"] for m in checks) * 1000,
         minimum_path_clearance_bound_mm=min(m["clearance_bound_m"] for m in checks) * 1000,
@@ -225,6 +282,10 @@ def preflight(data, cfg, *, reset_between_stages=True, hand_mass_scale=1.,
         settle_s=settle, window_s=window, dwell_s=settle + window,
         estimated_duration_s=duration,
     )
+    if check_optics:
+        result.update(minimum_path_back_of_hand_z_bound=min(m["min_back_of_hand_z_bound"] for m in checks),
+                      maximum_path_back_of_hand_y_bound=max(m["max_back_of_hand_y_bound"] for m in checks))
+    return result
 
 
 class SimulationBackend:

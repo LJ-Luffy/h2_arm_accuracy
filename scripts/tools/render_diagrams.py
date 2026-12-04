@@ -625,37 +625,37 @@ def trajectory_plot(output, results):
 
 
 def preview(output, points):
-    _, stage, point = min((row["ground_height_m"], stage, row["point_id"])
-                          for stage, *_ in STAGES for row in points[stage])
-    playback = Playback(stage, repeats=1)
-    dt = playback.plant.model.opt.timestep
-    while playback.row["point_id"] != point:
-        playback.advance((playback.total_ticks - playback.visit_tick) * dt)
-    playback.advance(playback.move_ticks * dt + playback.settle_s)
+    playback = Playback("rp", repeats=1)
     model, data = playback.plant.model, playback.plant.data
-    wrist = data.body(WRIST)
-    center, R = wrist.xpos.copy(), wrist.xmat.reshape(3, 3).copy()
-    fig = sheet("MuJoCo 闭环仿真预览", f"受扰动闭环仿真  ·  右臂已抵达最低目标 {point} 点")
-    rect = card(fig, (.041, .126, .574, .718), "实验台、H2 全身与 24 个目标")
-    ax, project = inset(fig, rect, model, data, camera([.20, -.13, -.25], 2.44, 126, -12),
-                        overlay=playback, point_radius=.008, normalize_background=False)
-    callout(ax, project, [.58, -.43, -.312], "0.85 m 台面参考", (.58, .22), color="#315b67")
-    callout(ax, project, center, f"{point} 点的实际腕部", (.06, .67))
-    rect = card(fig, (.640, .344, .322, .501), "同一帧 · 手背侧腕口")
-    direction = -R[:, 1] + .36 * R[:, 0] + .23 * R[:, 2]
-    az = np.rad2deg(np.arctan2(direction[1], direction[0])) + 180
-    el = -np.rad2deg(np.arcsin(direction[2] / np.linalg.norm(direction)))
-    ax, project = inset(fig, rect, model, data,
-                        camera(center + R @ [.063, -.033, .006], .33, az, el), normalize_background=False)
-    callout(ax, project, center + R @ [.067, -.011, .006], "黑色保留颈段", (.50, .17))
-    callout(ax, project, data.body("marker_M4").xpos, "−Y 侧四球", (.05, .84), color="#a3531d")
-    card(fig, (.640, .126, .322, .176), "局部颜色")
-    for i, (color, label) in enumerate((("#4b8abd", "蓝色手腕夹具"),
-                                        ("#d98135", "橙色支架 · 使用中间四孔"),
-                                        ("#9da96b", "四颗 Ø9.5 mm 反光球"))):
-        fig.text(.657, .249 - .044 * i, "●", color=color, fontsize=10.5, va="center")
-        fig.text(.681, .249 - .044 * i, label, fontsize=11, va="center")
+    dt = model.opt.timestep
+    fig = sheet("MuJoCo 闭环仿真预览", "重复定位 A–C 到位姿态  ·  局部画面采用同一观察方向")
+    blue, gold = "#a7e7ff", "#ffd28e"
+    for i, row in enumerate(points["rp"]):
+        playback.advance(playback.move_ticks * dt + playback.settle_s)
+        wrist = data.body(WRIST)
+        center, R = wrist.xpos.copy(), wrist.xmat.reshape(3, 3).copy()
+        if i == 0:
+            rect = card(fig, (.041, .126, .574, .718), "实验台、H2 全身与 24 个目标")
+            ax, project = inset(fig, rect, model, data, camera([.20, -.13, -.25], 2.44, 126, -12),
+                                overlay=playback, point_radius=.008, normalize_background=False)
+            callout(ax, project, [.58, -.43, -.312], "0.85 m 台面参考", (.58, .22), color="#315b67")
+            callout(ax, project, center, "A 点的腕部", (.06, .67))
+        normal = -R[:, 1]
+        elevation = np.rad2deg(np.arcsin(np.clip(normal[2], -1., 1.)))
+        rect = card(fig, (.640, .617 - .2455 * i, .322, .227),
+                    f"{row['point_id']} 点 · 手背仰角 {elevation:.1f}°")
+        ax, project = inset(fig, rect, model, data,
+                            camera(center + R @ [.097, -.028, 0.], .44, 119, -16),
+                            normalize_background=False)
+        start = center + R @ [.052, -.035, 0.]
+        for direction, color in ((normal, blue), (R[:, 0], gold)):
+            ax.annotate("", project(start + direction * .10), project(start),
+                        arrowprops=dict(arrowstyle="-|>", color=color, lw=1.65, shrinkA=0, shrinkB=0))
+        if i < len(points["rp"]) - 1:
+            playback.advance((playback.total_ticks - playback.visit_tick) * dt)
     stage_legend(fig, .077)
+    fig.text(.651, .077, "蓝箭头  手背 −Y", color=BLUE, fontsize=10.5, va="center")
+    fig.text(.808, .077, "金箭头  手指 +X", color="#996321", fontsize=10.5, va="center")
     save(fig, output, 6)
 
 
@@ -701,8 +701,14 @@ def waypoint_bounds(output, points):
             ax.add_patch(Rectangle((lo[0], lo[axis]), hi[0] - lo[0], hi[axis] - lo[axis],
                                    fill=False, ec=color, ls=ls, lw=1.25))
         for stage, _, color, shape in STAGES:
-            pos = 1000 * np.array([row["target_position_m"] for row in points[stage]])
+            group = points[stage]
+            pos = 1000 * np.array([row["target_position_m"] for row in group])
             ax.scatter(pos[:, 0], pos[:, axis], c=color, marker=shape, s=34, ec="white", lw=.6, zorder=3)
+            if stage != "calib":
+                for row, p in zip(group, pos):
+                    offset = (5, -12) if axis == 2 and p[axis] > 220 else (5, 4)
+                    ax.annotate(row["point_id"], (p[0], p[axis]), offset, textcoords="offset points",
+                                color=color, fontsize=9, weight="bold")
         ax.xaxis.set_major_locator(MaxNLocator(nbins=7))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=7))
     fig.text(.055, .478, "蓝线为台面高度 · TCP 离地 "
@@ -711,23 +717,33 @@ def waypoint_bounds(output, points):
     fig.text(.529, .478, f"蓝色为台面范围 · 前沿 X = {bench[0, 0]:.0f} mm", color=MUTED, fontsize=10)
 
     limits = points["selection_criteria"]
-    card(fig, (.041, .063, .370, .361), "自然关节与手背方向")
-    bounds = limits["joint_bounds_deg"]
-    for i, (lo, hi) in enumerate(bounds["rp"][:4]):
+    card(fig, (.041, .063, .370, .361), "自然关节范围与 RP / AP 朝向差异")
+    bounds = limits["joint_bounds_deg"]["rp"]
+    for i, (lo, hi) in enumerate(bounds[:4]):
         x = .055 + (i % 2) * .175
-        y = .353 - (i // 2) * .035
-        fig.text(x, y, f"J{i + 1} {JOINT_NAMES[i]}   {lo:+d}° 至 {hi:+d}°", color=INK, fontsize=10.6)
-    for x, text in zip((.055, .153, .239, .324), ("腕部", "J5 横滚", "J6 俯仰", "J7 偏航")):
-        fig.text(x, .271, text, color=BLUE, weight="bold", fontsize=10)
-    for y, stage, label in ((.238, "rp", "RP / AP"), (.205, "calib", "标定")):
-        fig.text(.055, y, label, fontsize=10.5)
-        for x, (lo, hi) in zip((.153, .239, .324), bounds[stage][4:]):
-            fig.text(x, y, f"{lo:+d}° 至 {hi:+d}°", fontsize=9.6)
-    fig.text(.055, .155, "手背朝右或右上，掌心朝内或朝下", fontsize=11, weight="bold")
-    fig.text(.055, .118, f"手背法向 −Y_tcp 的 Z ≥ {limits['min_back_of_hand_z']:g}，"
-             f"Y ≤ {limits['max_back_of_hand_y']:g}", color=MUTED, fontsize=10)
-    fig.text(.055, .084, f"模型中手背仰角 {min(row['back_of_hand_elevation_deg'] for row in rows):.1f}°"
-             f"–{max(row['back_of_hand_elevation_deg'] for row in rows):.1f}°", color=MUTED, fontsize=9.7)
+        y = .358 - (i // 2) * .032
+        fig.text(x, y, f"J{i + 1} {JOINT_NAMES[i]}   {lo:+d}° 至 {hi:+d}°", fontsize=10)
+    for i, (lo, hi) in enumerate(bounds[4:], 4):
+        fig.text(.055 + (i - 4) * .115, .292, f"J{i + 1} {JOINT_NAMES[i]}  {lo:+d}° 至 {hi:+d}°",
+                 fontsize=9.1)
+    fig.text(.055, .257, f"手背 −Y_tcp 向右上 · Z ≥ {limits['min_back_of_hand_z']:g}，"
+             f"Y ≤ {limits['max_back_of_hand_y']:g}", color=MUTED, fontsize=9.8)
+    columns = (.105, .178, .273, .344)
+    for x, label in zip(columns, ("总姿态最小", "手背夹角范围", "手指最小", "仰角跨度")):
+        fig.text(x, .215, label, color=BLUE, fontsize=9.4, weight="bold")
+    for y, stage in ((.179, "rp"), (.145, "ap")):
+        g = geometry[f"{stage}_orientation"]
+        fig.text(.055, y, stage.upper(), weight="bold", fontsize=10)
+        values = (f"{g['min_pair_orientation_deg']:.1f}°",
+                  f"{g['min_pair_back_of_hand_deg']:.1f}–{g['max_pair_back_of_hand_deg']:.1f}°",
+                  f"{g['min_pair_finger_direction_deg']:.1f}°", f"{g['back_of_hand_elevation_span_deg']:.1f}°")
+        for x, val in zip(columns, values):
+            fig.text(x, y, val, fontsize=9.7)
+    gates = limits["rp_ap_orientation_lower_bounds_deg"]
+    fig.text(.055, .102, f"总姿态 ≥{gates['min_pair_orientation_deg']:g}° · 手背 ≥"
+             f"{gates['min_pair_back_of_hand_deg']:g}° 且最大 ≥{gates['max_pair_back_of_hand_deg']:g}°"
+             f" · 手指 ≥{gates['min_pair_finger_direction_deg']:g}°",
+             color=MUTED, fontsize=9)
 
     card(fig, (.437, .063, .525, .361), "每个到位姿态的四机最差值")
     for rect, key, threshold, label, span in (
