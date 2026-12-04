@@ -57,6 +57,9 @@ class CliRegressionTests(unittest.TestCase):
         self.call("tools/generate_demo_data", "--out", self.work / "bad", "--model", "absent.urdf", error=True)
         self.call("eval_repeatability", *self.arguments("rp", self.work / "bad"),
                   "--settle-s", "nan", error=True)
+        for flag, invalid in (("--settle-s", .49), ("--settle-s", 3.01),
+                              ("--window-s", 0), ("--window-s", 2.01)):
+            self.call("eval_repeatability", *self.arguments("rp", self.work / "bad"), flag, invalid, error=True)
         self.call("calibrate_world_to_torso", *self.arguments("calib", self.work / "bad"),
                   "--joints", self.data / "calib/joints.csv", "--offset", self.data / "offset.yaml",
                   "--orientation-weight", -1, error=True)
@@ -161,7 +164,7 @@ class CliRegressionTests(unittest.TestCase):
         for stage in ("rp", "calib", "ap"):
             record = yaml.safe_load((result / stage / "run_metadata.yaml").read_text())
             self.assertEqual(record["stage"], stage)
-            self.assertEqual(record["settle_s"], 2.5)
+            self.assertEqual(record["settle_s"], 1.0)
             self.assertEqual(record["window_s"], 1)
             for source in record["inputs"].values():
                 self.assertEqual(source["sha256"], hashlib.sha256(Path(source["path"]).read_bytes()).hexdigest())

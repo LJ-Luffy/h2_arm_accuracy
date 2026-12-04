@@ -10,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from h2_accuracy.io_utils import extract_visits
+from h2_accuracy.io_utils import extract_visits, sampling_window, validate_sampling_window
 
 
 def run(main):
@@ -55,19 +55,21 @@ def save_metadata(value, out):
 
 
 def parser(description):
+    settle, window = sampling_window()
     p = argparse.ArgumentParser(description=description)
     p.add_argument("--mocap", required=True, type=Path, help="动捕帧 CSV")
     p.add_argument("--events", required=True, type=Path, help="到位事件 CSV")
     p.add_argument("--out", type=Path, required=True, help="分析结果目录")
     p.add_argument("--rigid-body", help="Motive 刚体名称")
-    p.add_argument("--settle-s", default=2.5, type=float, help="等待时间 s，2 到 3（默认 2.5）")
-    p.add_argument("--window-s", default=1.0, type=float, choices=[1.0], help="统计窗口 s")
+    p.add_argument("--settle-s", default=settle, type=float,
+                   help=f"等待时间 [0.5, 3.0] s（默认 {settle:.1f}）")
+    p.add_argument("--window-s", default=window, type=float,
+                   help=f"统计窗口 (0, 2.0] s（默认 {window:.1f}）")
     return p
 
 
 def samples(args, stage):
-    if not 2.0 <= args.settle_s <= 3.0:
-        raise ValueError("--settle-s must be in [2, 3]")
+    validate_sampling_window(args.settle_s, args.window_s)
     return extract_visits(args.mocap, args.events, getattr(args, "joints", None),
                           rigid_body=args.rigid_body, settle_s=args.settle_s,
                           window_s=args.window_s, stage=stage)

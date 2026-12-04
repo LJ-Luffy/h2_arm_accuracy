@@ -5,12 +5,13 @@ firmware torque clamp. Require the robot's physical emergency stop and firmware
 protections. Never use mocap truth to drive the controller.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 import threading
 import time
 import numpy as np
 from .model import TAU_MAX, vector
-from .controller import Command
+from .controller import Command, DEFAULT_REAL_GAIN_SCALE
 
 
 class CommandGuard:
@@ -18,15 +19,18 @@ class CommandGuard:
         self.model = model
         self.c = config
         self.previous = None
+        self.margin_deg = config["soft_margin_deg"]
 
     def check(self, command, q):
         q = vector(q)
         a = [vector(v) for v in command.as_tuple()]
         qd, vd, kp, kd, ff = a
         c = self.c
-        margin = np.deg2rad(c["soft_margin_deg"])
-        if np.any(qd < self.model.lower + margin) or np.any(
-            qd > self.model.upper - margin
+        margin = np.deg2rad(self.margin_deg)
+        if np.any(qd < self.model.lower) or np.any(qd > self.model.upper):
+            raise RuntimeError("Command hard limit")
+        if np.any(qd < self.model.lower + margin - 1e-10) or np.any(
+            qd > self.model.upper - margin + 1e-10
         ):
             raise RuntimeError("Command soft limit")
         if np.any(q < self.model.lower) or np.any(q > self.model.upper):
@@ -52,215 +56,101 @@ class CommandGuard:
         self.previous = qd.copy()
 
 
-class RealBackend:
-    def __init__(self, interface, model, config, prepare=None):
-        self.prepare = prepare
+RIGHT_ARM = tuple(range(22, 29))
+HELD_JOINTS = (*range(15, 22), 29, 30)
+HELD_DEVIATION_RAD = .035
+MAX_PREFLIGHT_DRIFT_RAD = .005
+STANDING_FSM_IDS = {4, 703}
+
+
+@dataclass(frozen=True)
+class ArmFeedback:
+    q: np.ndarray
+    dq: np.ndarray
+    tau_est: np.ndarray
+
+
+def arm_feedback(state):
+    motors = [state.motor_state[i] for i in RIGHT_ARM]
+    return ArmFeedback(*(np.array([getattr(m, field) for m in motors], dtype=float)
+                         for field in ("q", "dq", "tau_est")))
+
+
+def held_joint_names(arm):
+    return [name.replace("right_", "left_", 1) for name in arm.names] + ["head_pitch_joint", "head_yaw_joint"]
+
+
+def held_joint_state(state, arm):
+    motors = state.motor_state
+    names = held_joint_names(arm)
+    limits = {joint.get("name"): joint.find("limit") for joint in arm.tree.parent.values()}
+    positions = {}
+    valid = {}
+    for index, name in zip(HELD_JOINTS, names):
+        motor = motors[index]
+        q = positions[name] = float(motor.q)
+        limit = limits[name]
+        valid[name] = (np.isfinite([q, motor.dq]).all()
+                       and float(limit.get("lower")) <= q <= float(limit.get("upper")))
+    return positions, valid
+
+
+def check_estop(config):
+    if config.get("estop_file") and Path(config["estop_file"]).exists():
+        raise RuntimeError("External stop requested")
+
+
+class LowStateReader:
+    """Read-only rt/lowstate and GetFsmId connection, with no arm publisher."""
+
+    def __init__(self, interface, model, config):
         self.interface = interface
         self.model = model
         self.config = config
-        self.guard = CommandGuard(model, config)
         self.state = None
         self.last_tick = None
-        self.state_time = 0.0
-        self.hold = None
-        self.active = False
-        self.enabled = False
+        self.state_time = 0.
         self.lock = threading.RLock()
-        self.release_lock = threading.Lock()
-        self.stop = threading.Event()
-        self.last_write = 0.0
-        self.fault = None
-        self.weight = 0.0
-        self.last_command = None
+        self.subscriber = None
 
     def connect(self):
-        from unitree_sdk2py.core.channel import (
-            ChannelFactoryInitialize,
-            ChannelPublisher,
-            ChannelSubscriber,
-        )
-        from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
-        from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
+        from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
+        from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowState_
         from unitree_sdk2py.h2.loco.h2_loco_client import LocoClient
-        from unitree_sdk2py.utils.crc import CRC
 
         ChannelFactoryInitialize(0, self.interface)
-        self.crc = CRC()
-        self.cmd = unitree_hg_msg_dds__LowCmd_()
         self.client = LocoClient()
         self.client.SetTimeout(1.0)
         self.client.Init()
-        self.check_fsm()
-        self.publisher = ChannelPublisher("rt/arm_sdk", LowCmd_)
-        self.publisher.Init()
         self.subscriber = ChannelSubscriber("rt/lowstate", LowState_)
         self.subscriber.Init(self._state, 10)
-        end = time.monotonic() + 5
+        end = time.monotonic() + 5.
         while self.state is None:
-            if time.monotonic() > end:
+            if time.monotonic() >= end:
                 raise TimeoutError("No rt/lowstate within 5 s")
-            time.sleep(0.01)
-        q, _ = self.observe()
-        if self.prepare is not None:
-            self.prepare(q)  # expensive geometry check before EnableArmSDK
-            latest, _ = self.observe()
-            if max(abs(latest - q)) > self.config["max_command_step_rad"]:
-                raise RuntimeError("Robot moved during preflight")
-            q = latest
-        with self.lock:
-            self.hold = {
-                i: float(self.state.motor_state[i].q) for i in [*range(15, 22), 29, 30]
-            }
-        if not np.isfinite(list(self.hold.values())).all():
-            raise RuntimeError("Invalid held joint state")
-        self.guard.previous = q.copy()
-        scale = float(self.config.get("startup_gain_scale", 0.5))
-        if not 0 < scale <= 1:
-            raise ValueError("Unsafe startup gain scale")
-        initial = Command(
-            q,
-            np.zeros(7),
-            np.asarray(self.config["kp"]) * scale,
-            np.asarray(self.config["kd"]) * scale,
-            self.model.gravity(q),
-        )
-        self.guard.check(initial, q)
-        self.last_command = initial
-        # Mark attempted enable so finally always disables even on a transport error.
-        self.enabled = True
-        ret = self.client.EnableArmSDK()
-        if ret != 0:
-            raise RuntimeError(f"EnableArmSDK failed: {ret}")
-        self.active = True
-        self.last_write = time.monotonic()
-        self.thread = threading.Thread(target=self._watchdog, daemon=True)
-        self.thread.start()
-        self._ramp(initial, 0.0, 1.0)
+            time.sleep(.01)
         return self
 
     def _state(self, msg):
-        # Callback never mutates the snapshot after publication.
         with self.lock:
-            if msg.tick == self.last_tick:
-                return
-            self.last_tick = msg.tick
-            self.state = msg
-            self.state_time = time.monotonic()
+            if msg.tick != self.last_tick:
+                self.last_tick = msg.tick
+                self.state = msg
+                self.state_time = time.monotonic()
 
-    def observe(self):
+    def snapshot(self):
         with self.lock:
-            if (
-                self.state is None
-                or time.monotonic() - self.state_time
-                > self.config["feedback_timeout_s"]
-            ):
+            if self.state is None or time.monotonic() - self.state_time > self.config["feedback_timeout_s"]:
                 raise TimeoutError("Stale lowstate")
-            q = np.array([self.state.motor_state[i].q for i in range(22, 29)])
-            dq = np.array([self.state.motor_state[i].dq for i in range(22, 29)])
-            torque = np.array(
-                [self.state.motor_state[i].tau_est for i in range(22, 29)]
-            )
-            if not np.isfinite(torque).all() or np.any(abs(torque) > TAU_MAX * 0.9):
-                raise RuntimeError("Measured torque limit")
-            if self.hold is not None and any(
-                not np.isfinite(self.state.motor_state[i].q)
-                or abs(self.state.motor_state[i].q - q) > 0.2
-                for i, q in self.hold.items()
-            ):
-                raise RuntimeError("Held left arm/head deviated")
-        return vector(q), vector(dq)
+            return self.state
 
-    def check_fsm(self):
-        ret, fsm = self.client.GetFsmId()
-        if ret != 0 or fsm not in {4, 703}:
-            raise RuntimeError(f"Unsupported/unreadable H2 FSM: {ret}, {fsm}")
-
-    def _publish(self, command, weight):
-        with self.lock:
-            for i, q in self.hold.items():
-                m = self.cmd.motor_cmd[i]
-                m.q = q
-                m.dq = 0.0
-                m.tau = 0.0
-                m.kp = 30.0 if i >= 29 else 60.0
-                m.kd = 1.0 if i >= 29 else 3.0
-            for j, i in enumerate(range(22, 29)):
-                m = self.cmd.motor_cmd[i]
-                m.q = float(command.q[j])
-                m.dq = float(command.dq[j])
-                m.kp = float(command.kp[j])
-                m.kd = float(command.kd[j])
-                m.tau = float(command.tau[j])
-            self.cmd.motor_cmd[31].q = float(weight)
-            self.cmd.crc = self.crc.Crc(self.cmd)
-            self.publisher.Write(self.cmd)
-            self.last_write = time.monotonic()
-            self.weight = weight
-            self.last_command = command
-
-    def send(self, command):
-        with self.lock:
-            if self.fault:
-                raise RuntimeError(self.fault)
-            if not self.active:
-                raise RuntimeError("Arm SDK not active")
-            q, _ = self.observe()
-            self.guard.check(command, q)
-            self._publish(command, 1.0)
-
-    def _ramp(self, command, start, end):
-        count = max(2, round(self.config["weight_ramp_s"] * self.config["control_hz"]))
-        for t in np.linspace(0, 1, count):
-            if end > start:
-                if self.fault or not self.active:
-                    raise RuntimeError("Aborted weight ramp")
-                self.observe()
-            s = t**3 * (10 + t * (-15 + 6 * t))
-            self._publish(command, start + (end - start) * s)
-            time.sleep(1 / self.config["control_hz"])
-
-    def _watchdog(self):
-        last_fsm = time.monotonic()
-        while not self.stop.wait(0.02):
-            try:
-                self.observe()
-                if (
-                    self.config.get("estop_file")
-                    and Path(self.config["estop_file"]).exists()
-                ):
-                    raise RuntimeError("External stop requested")
-                if (
-                    time.monotonic() - self.last_write
-                    > self.config["feedback_timeout_s"]
-                ):
-                    raise TimeoutError("Command deadline missed")
-                if time.monotonic() - last_fsm > 0.5:
-                    self.check_fsm()
-                    last_fsm = time.monotonic()
-            except Exception as exc:
-                self.fault = str(exc)
-                self.close()
-                return
+    def fsm(self):
+        return self.client.GetFsmId()
 
     def close(self):
-        with self.release_lock:
-            with self.lock:
-                self.active = False
-                self.stop.set()
-            if self.enabled:
-                try:
-                    if self.last_command is not None:
-                        last = self.last_command
-                        hold = Command(last.q, np.zeros(7), last.kp, last.kd, last.tau)
-                        self._ramp(hold, self.weight, 0.0)
-                finally:
-                    # Even a failed fade or publisher exception must reach Disable.
-                    try:
-                        ret = self.client.DisableArmSDK()
-                        if ret != 0:
-                            raise RuntimeError(f"DisableArmSDK failed: {ret}")
-                    finally:
-                        self.enabled = False
+        if self.subscriber is not None:
+            self.subscriber.Close()
+            self.subscriber = None
 
     def __enter__(self):
         try:
@@ -271,3 +161,251 @@ class RealBackend:
 
     def __exit__(self, *args):
         self.close()
+
+
+class RealBackend(LowStateReader):
+    def __init__(self, interface, model, config, prepare=None, ramp_log=None, stop_count=lambda: 0):
+        super().__init__(interface, model, config)
+        self.prepare = prepare
+        self.ramp_log = ramp_log
+        self.stop_count = stop_count
+        self.guard = CommandGuard(model, config)
+        self.hold = None
+        self.active = False
+        self.enabled = False
+        self.release_lock = threading.Lock()
+        self.stop = threading.Event()
+        self.last_write = 0.
+        self.fault = None
+        self.weight = 0.
+        self.last_command = None
+        self.publisher = None
+        self.q_home = None
+
+    def connect(self):
+        from unitree_sdk2py.core.channel import ChannelPublisher
+        from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
+        from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_
+        from unitree_sdk2py.utils.crc import CRC
+
+        check_estop(self.config)
+        super().connect()
+        self.check_fsm()
+        state = self.snapshot()
+        current = self.feedback(state)
+        self.q_home = current.q.copy()
+        self.entry_margin_deg = min(self.config["soft_margin_deg"], self.model.limit_margin_deg(self.q_home))
+        if self.entry_margin_deg <= 0:
+            raise RuntimeError("Takeover pose is at or beyond a hard joint limit")
+        self.guard.margin_deg = self.entry_margin_deg
+        held, valid = held_joint_state(state, self.model)
+        if not all(valid.values()):
+            raise RuntimeError("Invalid left arm/head position")
+        if self.prepare is not None:
+            self.prepare(current.q, held)
+        self.crc = CRC()
+        self.cmd = unitree_hg_msg_dds__LowCmd_()
+        self.publisher = ChannelPublisher("rt/arm_sdk", LowCmd_)
+        self.publisher.Init()
+        self.check_fsm()
+        check_estop(self.config)
+        latest = self.snapshot()
+        feedback = self.feedback(latest)
+        held_now, valid_now = held_joint_state(latest, self.model)
+        drift = np.r_[feedback.q - current.q, [held_now[n] - held[n] for n in held]]
+        if not all(valid_now.values()) or np.max(abs(drift)) > MAX_PREFLIGHT_DRIFT_RAD:
+            raise RuntimeError("Robot moved during preflight")
+        if np.max(abs(feedback.dq)) > .05 or any(abs(latest.motor_state[i].dq) > .05 for i in HELD_JOINTS):
+            raise RuntimeError("Upper body must be stationary before Arm SDK takeover")
+
+        self.hold = dict(zip(HELD_JOINTS, held.values()))
+        self.guard.previous = current.q.copy()
+        scale = float(self.config.get("startup_gain_scale", DEFAULT_REAL_GAIN_SCALE))
+        if not 0 < scale <= 1:
+            raise ValueError("Unsafe startup gain scale")
+        initial = Command(current.q, np.zeros(7), np.asarray(self.config["kp"]) * scale,
+                          np.asarray(self.config["kd"]) * scale, self.model.gravity(current.q))
+        self.guard.check(initial, feedback.q)
+        check_estop(self.config)
+        if self.stop_count():
+            raise KeyboardInterrupt("Stopped before Arm SDK takeover")
+        self.last_command = initial
+        # Disable even if the enable call fails after transmission.
+        self.enabled = True
+        ret = self.client.EnableArmSDK()
+        if ret != 0:
+            raise RuntimeError(f"EnableArmSDK failed: {ret}")
+        self.active = True
+        self.last_write = time.monotonic()
+        self.thread = threading.Thread(target=self._watchdog, daemon=True)
+        self.thread.start()
+        self._ramp(initial, 0., 1.)
+        return self
+
+    def feedback(self, state=None):
+        state = self.snapshot() if state is None else state
+        feedback = arm_feedback(state)
+        for values in (feedback.q, feedback.dq):
+            vector(values)
+        if np.any(feedback.q < self.model.lower) or np.any(feedback.q > self.model.upper):
+            raise RuntimeError("Feedback hard limit")
+        if not np.isfinite(feedback.tau_est).all() or np.any(abs(feedback.tau_est) > TAU_MAX * .9):
+            raise RuntimeError("Measured torque limit")
+        if self.hold is not None and any(
+            not np.isfinite(state.motor_state[i].q) or abs(state.motor_state[i].q - q) > HELD_DEVIATION_RAD
+            for i, q in self.hold.items()
+        ):
+            raise RuntimeError("Held left arm/head deviated")
+        return feedback
+
+    def observe(self):
+        feedback = self.feedback()
+        return feedback.q, feedback.dq
+
+    def check_fsm(self):
+        ret, fsm = self.fsm()
+        if ret != 0 or fsm not in STANDING_FSM_IDS:
+            raise RuntimeError(f"Unsupported/unreadable H2 FSM: {ret}, {fsm}")
+
+    def _publish(self, command, weight):
+        with self.lock:
+            for i, q in self.hold.items():
+                m = self.cmd.motor_cmd[i]
+                m.q = q
+                m.dq = 0.
+                m.tau = 0.
+                m.kp = 30. if i >= 29 else 60.
+                m.kd = 1. if i >= 29 else 3.
+            for j, i in enumerate(RIGHT_ARM):
+                m = self.cmd.motor_cmd[i]
+                m.q = float(command.q[j])
+                m.dq = float(command.dq[j])
+                m.kp = float(command.kp[j])
+                m.kd = float(command.kd[j])
+                m.tau = float(command.tau[j])
+            self.cmd.motor_cmd[31].q = float(weight)
+            self.cmd.crc = self.crc.Crc(self.cmd)
+            if self.publisher.Write(self.cmd) is False:
+                raise RuntimeError("rt/arm_sdk write failed")
+            self.last_write = time.monotonic()
+            self.weight = weight
+            self.last_command = command
+
+    def send(self, command, feedback=None):
+        with self.lock:
+            if self.fault:
+                raise RuntimeError(self.fault)
+            if not self.active:
+                raise RuntimeError("Arm SDK not active")
+            check_estop(self.config)
+            q = self.observe()[0] if feedback is None else feedback.q
+            self.guard.check(command, q)
+            self._publish(command, 1.)
+
+    def _ramp(self, command, start, end, *, quick=False):
+        period = 1 / self.config["control_hz"]
+        count = max(1, round((.15 if quick else self.config["weight_ramp_s"]) / period))
+        began = time.monotonic()
+        taking_over = end > start
+        for i in range(count + 1):
+            if not taking_over and not quick and (self.stop_count() >= 2 or
+                    (self.config.get("estop_file") and Path(self.config["estop_file"]).exists())):
+                self._quick_release()
+                return
+            with self.lock:
+                if taking_over:
+                    if self.fault or not self.active:
+                        raise RuntimeError(self.fault or "Aborted weight ramp")
+                    check_estop(self.config)
+                    if self.stop_count() >= 2:
+                        raise RuntimeError("Immediate release requested")
+                try:
+                    feedback = self.feedback()
+                except (TimeoutError, RuntimeError, ValueError):
+                    if taking_over:
+                        raise
+                    return
+                if taking_over:
+                    self.guard.check(command, feedback.q)
+                t = i / count
+                s = t**3 * (10 + t * (-15 + 6 * t))
+                self._publish(command, start + (end - start) * s)
+            if self.ramp_log is not None:
+                self.ramp_log(self.last_write, "ramp_in" if taking_over else "ramp_out", feedback, command)
+            if i < count:
+                time.sleep(max(0., began + (i + 1) * period - time.monotonic()))
+
+    def _quick_release(self):
+        if self.fault and self.fault.startswith("Unsupported/unreadable H2 FSM"):
+            return
+        try:
+            feedback = self.feedback()
+            if self.model.limit_margin_deg(feedback.q) <= 0:
+                return
+        except (RuntimeError, TimeoutError, ValueError):
+            return  # Unreliable feedback: let firmware take over immediately.
+        last = self.last_command
+        hold = Command(feedback.q, np.zeros(7), last.kp, last.kd, last.tau)
+        self._ramp(hold, self.weight, 0., quick=True)
+
+    def _watchdog(self):
+        last_fsm = time.monotonic()
+        while not self.stop.wait(.02):
+            try:
+                self.feedback()
+                check_estop(self.config)
+                if time.monotonic() - self.last_write > self.config["feedback_timeout_s"]:
+                    raise TimeoutError("Command deadline missed")
+                if time.monotonic() - last_fsm > .5:
+                    self.check_fsm()
+                    last_fsm = time.monotonic()
+            except Exception as exc:
+                with self.lock:
+                    self.fault = str(exc)
+                try:
+                    self.close()
+                except (OSError, RuntimeError) as release_error:
+                    self.fault = f"{exc} / {release_error}"
+                return
+
+    def close(self):
+        with self.release_lock:
+            with self.lock:
+                self.active = False
+                self.stop.set()
+            try:
+                if self.enabled:
+                    try:
+                        if self.weight > 0 and self.last_command is not None:
+                            last = self.last_command
+                            if self.fault or self.stop_count() >= 2:
+                                self._quick_release()
+                            else:
+                                hold = Command(last.q, np.zeros(7), last.kp, last.kd, last.tau)
+                                self._ramp(hold, self.weight, 0.)
+                    finally:
+                        try:
+                            ret = self.client.DisableArmSDK()
+                            if ret != 0:
+                                raise RuntimeError(f"DisableArmSDK failed: {ret}")
+                        finally:
+                            self.enabled = False
+            finally:
+                if self.publisher is not None:
+                    self.publisher.Close()
+                    self.publisher = None
+                super().close()
+
+    def __exit__(self, exc_type, exc, traceback):
+        if exc is not None and not isinstance(exc, KeyboardInterrupt):
+            self.fault = self.fault or str(exc)
+        super().__exit__(exc_type, exc, traceback)
+
+    def __enter__(self):
+        try:
+            return self.connect()
+        except BaseException as exc:
+            if not isinstance(exc, KeyboardInterrupt):
+                self.fault = self.fault or str(exc)
+            self.close()
+            raise

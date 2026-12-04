@@ -7,6 +7,24 @@ from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
+import yaml
+
+
+def validate_sampling_window(settle_s, window_s):
+    if not .5 <= settle_s <= 3.:
+        raise ValueError("--settle-s 须在 [0.5, 3.0] s 内")
+    if not 0. < window_s <= 2.:
+        raise ValueError("--window-s 须在 (0, 2.0] s 内")
+
+
+def sampling_window(config=None, dwell_s=None):
+    if config is None:
+        path = Path(__file__).resolve().parents[2] / "config/arm_controller.yaml"
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    window = float(config["window_s"])
+    settle = float(config["settle_s"]) if dwell_s is None else round(dwell_s - window, 12)
+    validate_sampling_window(settle, window)
+    return settle, window
 
 
 @dataclass
@@ -269,8 +287,12 @@ def _window_span(times, start, end):
 
 
 def extract_visits(mocap_path, events_path, joints_path=None, *, rigid_body=None,
-                   settle_s=2.5, window_s=1.0, stage=None):
+                   settle_s=None, window_s=None, stage=None):
     """对 [到位时刻+等待, 到位时刻+等待+窗长) 的有效帧求均值。"""
+    if settle_s is None or window_s is None:
+        default_settle, default_window = sampling_window()
+        settle_s = default_settle if settle_s is None else settle_s
+        window_s = default_window if window_s is None else window_s
     if not np.isfinite([settle_s, window_s]).all() or settle_s < 0 or window_s <= 0:
         raise ValueError("等待时间须非负，采样窗须为正")
     data = read_mocap(mocap_path, rigid_body)

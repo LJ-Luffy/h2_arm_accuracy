@@ -17,6 +17,9 @@ from .standing import StandingGeometry, bench_box
 
 MOUNT_CONFIG = ROOT / 'config/mount_and_markers.yaml'
 CAMERAS_CONFIG = ROOT / 'config/cameras_sim.yaml'
+MAX_CAMERA_INCIDENCE_DEG = 60.
+MIN_CAMERA_SEPARATION_DIAMETERS = 2.
+MARKER_PAIRS = np.triu_indices(4, k=1)
 
 
 def load_optics():
@@ -25,6 +28,37 @@ def load_optics():
     markers = yaml.safe_load(MOUNT_CONFIG.read_text())['marker_geometry']
     cameras = yaml.safe_load(CAMERAS_CONFIG.read_text())['cameras']
     return offset, cameras, np.array([markers[f'M{i}']['rb_m'] for i in range(1, 5)])
+
+
+def angle_deg(a, b):
+    return np.rad2deg(np.arctan2(np.linalg.norm(np.cross(a, b), axis=-1),
+                                np.sum(a * b, axis=-1)))
+
+
+def camera_axes(camera):
+    center = vector(camera["position_m"], 3)
+    forward = vector(camera["look_at_m"], 3) - center
+    distance = np.linalg.norm(forward)
+    if distance <= 1e-12:
+        raise ValueError("Camera position and aim coincide")
+    forward /= distance
+    up = [0, 0, 1] if abs(forward[2]) < .999 else [0, 1, 0]
+    right = np.cross(forward, up)
+    right /= np.linalg.norm(right)
+    return center, np.array([right, np.cross(right, forward), forward])
+
+
+def marker_projection(points, center, axes, diameters):
+    """Smallest pairwise angular gap divided by the larger apparent diameter."""
+    camera_points = (points - center) @ axes.T
+    depth = camera_points[:, 2]
+    if np.any(depth <= 0):
+        return 0.
+    image_rays = camera_points / depth[:, None]  # pinhole (u, v, 1), focal length 1
+    i, j = MARKER_PAIRS
+    gaps_rad = np.deg2rad(angle_deg(image_rays[i], image_rays[j]))
+    angular_diameter = diameters / depth
+    return float(np.min(gaps_rad / np.maximum(angular_diameter[i], angular_diameter[j])))
 
 
 def box_gap(a, b):
@@ -58,10 +92,10 @@ def ray_box(camera, point, box):
 
 
 class SafetyGeometry:
-    def __init__(self, arm):
+    def __init__(self, arm, held_positions=None):
         self.arm = arm
         tree = arm.tree
-        P = tree.poses("pelvis")[0]
+        P = tree.poses("pelvis", held_positions)[0]
         base = np.linalg.inv(P["torso_link"])
         self.static = []
         self.body_names = []
@@ -76,7 +110,7 @@ class SafetyGeometry:
                 for box in self._boxes(name, base @ P[name]):
                     self.static.append(box)
                     self.body_names.append(name)
-        self.standing = StandingGeometry(arm)
+        self.standing = StandingGeometry(arm, held_positions=held_positions)
         self.static.append(bench_box(self.standing.torso_height_m))
         self.body_names.append("lab_bench_top")
         self.optical_surfaces = {}
@@ -151,23 +185,44 @@ class SafetyGeometry:
         gaps = self._separations(q, frames)
         return float(gaps.min()), float(np.min(gaps - half_interval_rad * self.pair_motion_radii))
 
+    @staticmethod
+    def marker_points(wrist, offset, markers):
+        T = wrist @ offset
+        return np.asarray(markers) @ T[:3, :3].T + T[:3, 3]
+
+    def camera_observation_quality(self, q, offset, cameras, markers, *, frames=None):
+        wrist = (self.arm.frames(q)[0] if frames is None else frames)[-1]
+        normal = -wrist[:3, 1]
+        points = self.marker_points(wrist, offset, markers)
+        centroid = points.mean(axis=0)
+        incidence, separation = [], []
+        for camera in cameras:
+            center, axes = camera_axes(camera)
+            to_camera = center - centroid
+            incidence.append(float(angle_deg(normal, to_camera)) if to_camera.any() else 180.)
+            separation.append(marker_projection(points, center, axes, 2 * self.marker_radii))
+        return dict(
+            back_of_hand_y=float(normal[1]),
+            back_of_hand_z=float(normal[2]),
+            back_of_hand_elevation_deg=float(np.rad2deg(np.arctan2(normal[2], np.linalg.norm(normal[:2])))),
+            back_of_hand_off_right_deg=float(angle_deg(normal, np.array([0, -1, 0]))),
+            camera_incidence_deg=incidence,
+            camera_2d_sep_diameters=separation,
+            max_camera_incidence_deg=max(incidence),
+            min_camera_2d_sep_diameters=min(separation),
+        )
+
     def camera_visibility(self, q, offset, cameras, markers, *, frames=None):
         frames = self.arm.frames(q)[0] if frames is None else frames
         wrist = frames[-1]
-        T = wrist @ offset
-        points = np.asarray(markers) @ T[:3, :3].T + T[:3, 3]
+        points = self.marker_points(wrist, offset, markers)
         boxes = self.static + [box for _, name, box in self.moving_boxes(q, frames)
                                if name not in self.optical_surfaces and not name.startswith('marker_M')]
         centers, axes, halves = (np.array(values) for values in zip(*boxes))
 
         visible = []
         for camera in cameras:
-            c = vector(camera["position_m"], 3)
-            aim = vector(camera["look_at_m"], 3)
-            z = (aim - c) / np.linalg.norm(aim - c)
-            x = np.cross(z, [0, 0, 1])
-            x /= np.linalg.norm(x)
-            y = np.cross(x, z)
+            c, (x, y, z) = camera_axes(camera)
             rays = points - c
             depth = rays @ z
             fov = np.deg2rad(camera["fov_deg"]) / 2

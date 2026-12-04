@@ -12,6 +12,7 @@ __pycache__/
 data/raw/*
 data/processed/*
 data/results/*
+/data/real_check/
 !data/**/.gitkeep
 /models/wuji_hand2/cache/
 /models/wuji_hand2/vendor/

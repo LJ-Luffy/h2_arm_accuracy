@@ -41,7 +41,7 @@ def bench_box(torso_height):
 
 
 class StandingGeometry:
-    def __init__(self, arm, hand_mass_scale=1.0):
+    def __init__(self, arm, hand_mass_scale=1.0, *, held_positions=None):
         if not np.isfinite(hand_mass_scale) or hand_mass_scale <= 0:
             raise ValueError("Hand mass scale must be positive")
         self.arm = arm
@@ -70,6 +70,9 @@ class StandingGeometry:
             mass += delta_mass
         self.mass_kg = mass
         self.zero_com = self.com(zero)
+        if held_positions:
+            static_mass, held_center, _ = arm.tree.aggregate("pelvis", held_positions)
+            self.static_moment += static_mass * (torso[:3, :3].T @ (held_center - center))
 
     def moment(self, frames):
         centers = np.einsum("nij,nj->ni", frames[:, :3, :3], self.moving_com) + frames[:, :3, 3]

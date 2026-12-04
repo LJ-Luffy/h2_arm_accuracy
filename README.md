@@ -26,16 +26,14 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 24 个 TCP 目标 | 胸部系 X 0.035 至 0.450、Y −0.451 至 −0.118、Z −0.112 至 0.270 m。离地 **1.050–1.432 m**，旧版 **1.104–1.380 m**，最低点降低约 **54 mm**。 |
-| 净空与硬限位 | 点位最小净空 **30.37 mm**，最小硬限位裕度 **16.57°**。规划路径的净空和限位裕度保守下界分别为 **17.26 mm**、**15.02°**。 |
-| 站立与四机视线 | 点位最大 ΔCoM **16.27 mm**，最小支撑裕度 **61.75 mm**。轨迹 ΔCoM 上界 **17.20 mm**，支撑裕度下界 **61.45 mm**。24 点与仿真、实机两种顺序下的 28 条规划路径采样均通过四机四球视线核对。 |
-| 18 点标定 | 位置条件数 **1.75**，含三轴球组偏移修正的条件数 **5.39**。 |
-| 控制 | 100 Hz 分轴 PD、重力前馈、自适应稳态补偿，主段与末段连续平滑衔接。实机以 **50% 增益、50% 规划速度**起步。 |
-| MuJoCo 到位误差 | 138 次位置误差 **0.0101–0.0362 mm**（均值 **0.0253 mm**），最大姿态误差 **0.0069°**。最高力矩比例 **19.67%**。 |
+| 24 个 TCP 目标 | 离地 **1.053–1.434 m**。胸部系 X/Y/Z 跨度 **412 / 289 / 382 mm**。 |
+| 净空与站立 | 点位最小净空 **29.32 mm**，最小硬限位裕度 **18.17°**。灵巧手增重 20% 时，最大 ΔCoM **16.05 mm**，最小双脚支撑裕度 **66.06 mm**。 |
+| 手背与四机视线 | 手背朝右或右上，掌心朝内或朝下。24 点通过 **384/384** 条视线检查，四机最大入射角 **58.69°**，最小图像球距 **2.001 倍球径**。 |
+| 18 点标定 | 位置条件数 **2.17**，使用由 CAD 和现场 Motive 四球测量提供的安装偏移。 |
+| 控制与取窗 | 100 Hz 分轴 PD、重力前馈和稳态积分。每段 Minimum-Jerk 直达，等待 **1.0 s** 后取 **1.0 s** 数据。 |
+| MuJoCo 受扰动闭环 | **138/138** 次在 **0.94 s** 内稳定进入 **0.05 mm** 误差带，稳态窗内最大误差 **0.0497 mm**。最高力矩比 **19.34%**。 |
 
-固定零位站姿下，腕内 TCP 的几何下界为 **1.0247 m**。低位搜索向台面前沿的身体侧延伸，给手掌与指尖留出净空。[正式点表](config/waypoints.json) · [工位与几何复核](docs/手臂控制与选点说明.md#化学工位与双脚站姿)
-
-仿真误差取到位后 2.5–3.5 s 的腕内 TCP 位置距离和姿态夹角均值，峰值力矩按各轴 URDF 峰值计算。站立裕度依据整机质心与鞋底接触包络，实机站姿与视线在现场核对。[手臂控制与选点说明](docs/手臂控制与选点说明.md)
+固定零位站姿下，腕内 TCP 的几何下界为 **1.0247 m**。低位点靠近台面前沿的身体侧，给手掌和指尖留出净空。[正式点表](config/waypoints.json) · [选点及三阶段结果](docs/手臂控制与选点说明.md)
 
 ### 实验室 121 无线连接
 
@@ -83,42 +81,66 @@ python3 scripts/tools/fetch_wuji_hand2.py
 
 ## 实机无线操作
 
-1. 操作电脑接入实验室 121 的 `AIchem_bot`。在**操作电脑的项目根目录**同步到 PC2，再用上表的账号登录。
+操作电脑接入实验室 Wi-Fi，从项目根目录同步到 PC2。实机运行需要 Python 3、NumPy、SciPy、PyYAML 和支持 H2 的宇树 Python SDK。PC2 默认从 `eth0` 向 PC1 收发运控数据，可用 `--interface` 覆盖。[实机控制与归位细节](docs/手臂控制与选点说明.md#实机无线操作)
 
-   ```bash
-   # 同步到 PC2 项目目录，保留两端各自的采集数据、虚拟环境和网格缓存
-   rsync -a --exclude='.git/' --exclude='.venv/' --exclude='__pycache__/' \
-     --exclude='data/raw/' --exclude='data/processed/' --exclude='data/results/' \
-     --exclude='models/h2/meshes/' --exclude='models/wuji_hand2/cache/' \
-     --exclude='models/wuji_hand2/vendor/' ./ unitree@192.168.203.96:~/h2_arm_accuracy/
+```bash
+# 从操作电脑同步项目，保留两端各自的原始记录和缓存
+rsync -a --exclude='.git/' --exclude='.venv/' --exclude='__pycache__/' \
+  --exclude='data/raw/' --exclude='data/processed/' --exclude='data/results/' --exclude='data/real_check/' \
+  --exclude='models/h2/meshes/' --exclude='models/wuji_hand2/cache/' \
+  --exclude='models/wuji_hand2/vendor/' ./ unitree@192.168.203.96:~/h2_arm_accuracy/
 
-   # 无线登录 PC2
-   ssh unitree@192.168.203.96
-   ```
+# 从操作电脑登录 PC2
+ssh unitree@192.168.203.96
+# 在 PC2 进入项目目录
+cd ~/h2_arm_accuracy
 
-2. 在 **PC2** 准备 Python 3、NumPy、SciPy、PyYAML 和支持 H2 的宇树 Python SDK。核对双脚、起始姿态、台面前沿、线缆与现场急停，启动 Motive 录制，再运行下列命令。SSH 经 Wi-Fi，PC2 以 100 Hz 通过机内有线 `eth0` 向 PC1 发 `rt/arm_sdk`，控制数据走机内直连。在现场网络不同的情况下，用 `--interface` 覆盖默认网口。[实机预检与操作细节](docs/手臂控制与选点说明.md#实机无线操作)
+# 1. 离线预检 24 点与轨迹，机器人可断电
+python3 scripts/run_experiment.py --mode real --dry-run
 
-   ```bash
-   # 在 PC2 进入已同步的项目
-   cd ~/h2_arm_accuracy
+# 2. 运控反馈上线后、Arm SDK 接管前，只读检查 FSM、关节、力矩与过渡净空
+python3 scripts/check_real.py status
 
-   # 离线预检 24 个目标及 28 条规划路径
-   python3 scripts/run_experiment.py --mode real --dry-run
+# 3. 用 35% 右臂增益原地保持
+python3 scripts/check_real.py probe --hold-only --out data/real_check/hold
+# 保持稳定后，试做 J4 的 0.03 rad 往返
+python3 scripts/check_real.py probe --joint 4 --step-rad 0.03 --out data/real_check/probe
 
-   # 以默认半增益和半速执行，记录到位事件和关节数据
-   python3 scripts/run_experiment.py --mode real --out data/raw
-   ```
+# 4. RP 单次走位，读 FK 误差、看球影后按回车继续
+python3 scripts/check_real_rp.py --confirm
+# 检查 K01–K18，每点人工确认
+python3 scripts/check_real_calib.py --confirm
+# 检查 D–F，每点人工确认
+python3 scripts/check_real_ap.py --confirm
 
-3. 采集结束后，在**操作电脑的项目根目录**拉回原始日志，并导出同一轮的 Motive CSV。
+# 4. 也可从通用入口先试一个点，或改用 --stage calib / ap 各查一遍
+python3 scripts/run_experiment.py --mode real --stage rp --repeats 1 --points A --confirm --out data/real_check/A
 
-   ```bash
-   # 拉回 PC2 的 events.csv、joints.csv 和同轮原始记录
-   rsync -a unitree@192.168.203.96:~/h2_arm_accuracy/data/raw/ ./data/raw/
-   ```
+# 4. 诊断探针的低增益保持与微动
+python3 scripts/check_real.py analyze data/real_check/probe
+# 诊断 RP 单次走位的跟踪与收敛
+python3 scripts/check_real.py analyze data/real_check/rp
+
+# 5. 正式 RP，单独录一个 Motive Take
+python3 scripts/run_experiment.py --mode real --stage rp --out data/raw/rp
+# 正式标定，另录一个 Take
+python3 scripts/run_experiment.py --mode real --stage calib --out data/raw/calib
+# 正式 AP，另录一个 Take
+python3 scripts/run_experiment.py --mode real --stage ap --out data/raw/ap
+```
+
+三支检查脚本默认使用 **50% 增益、50% 规划速度**，可加 `--dry-run`、`--points A B`、`--dwell-s 2.5`、`--estop-file /tmp/h2_arm_stop` 或 `--out`。默认停留 **2.0 s**，临时延长停留会把 1.0 s 取窗移到末尾。输出含 `events.csv`、`joints.csv`、`telemetry.csv` 和 `fk_errors.csv`，分析结果保存在该次日志目录。
+
+**按一次 Ctrl+C、收到一次 SIGTERM 或逐点确认时输入 `q`**，程序先刹停，再按预检路径回到接管前姿态，稳住后平滑释放。**再次按 Ctrl+C** 会中止归位并就地释放。急停文件、反馈或看门狗故障同样触发就地释放。运行前核对脚位、台面、线缆和现场硬件急停。
+
+```bash
+# 从操作电脑拉回 PC2 的正式采集日志，再把各 Take 的 Motive CSV 放入对应阶段目录
+rsync -a unitree@192.168.203.96:~/h2_arm_accuracy/data/raw/ ./data/raw/
+```
 
 ## 动捕离线分析
 
-将时间轴对齐的 Motive 记录导出为 `rp_mocap.csv`、`calib_mocap.csv`、`ap_mocap.csv`，把现场复核的四球偏移保存为 `data/raw/offset.yaml`。[数据格式说明](docs/数据格式说明.md)
+将对齐时间轴的 Motive CSV 保存为各阶段目录的 `mocap.csv`，把测得的四球偏移保存为 `data/raw/offset.yaml`。[数据格式说明](docs/数据格式说明.md)
 
 ```bash
 # 设置三阶段分析的输出根目录
@@ -126,16 +148,16 @@ out=data/results/analysis
 
 # 计算 A/B/C 三点各 20 次的重复定位精度，输出 RP 表和三轴偏差曲线
 .venv/bin/python scripts/eval_repeatability.py \
-  --mocap data/raw/rp_mocap.csv --events data/raw/events.csv --out "$out/rp"
+  --mocap data/raw/rp/mocap.csv --events data/raw/rp/events.csv --out "$out/rp"
 
 # 用 K01–K18 标定动捕世界系到胸部基系的变换，并计算留一误差
 .venv/bin/python scripts/calibrate_world_to_torso.py \
-  --mocap data/raw/calib_mocap.csv --events data/raw/events.csv \
-  --joints data/raw/joints.csv --offset data/raw/offset.yaml --out "$out/calib"
+  --mocap data/raw/calib/mocap.csv --events data/raw/calib/events.csv \
+  --joints data/raw/calib/joints.csv --offset data/raw/offset.yaml --out "$out/calib"
 
 # 计算独立 D/E/F 各 20 次的绝对定位精度及点间距误差
 .venv/bin/python scripts/eval_accuracy.py \
-  --mocap data/raw/ap_mocap.csv --events data/raw/events.csv \
+  --mocap data/raw/ap/mocap.csv --events data/raw/ap/events.csv \
   --waypoints config/waypoints.json --offset data/raw/offset.yaml \
   --calibration "$out/calib/world_to_torso_calib.yaml" --out "$out/ap"
 ```

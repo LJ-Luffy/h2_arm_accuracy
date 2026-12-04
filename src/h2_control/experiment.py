@@ -10,14 +10,34 @@ import time
 import numpy as np
 import yaml
 from scipy.spatial.transform import Rotation
+from h2_accuracy.io_utils import sampling_window
 from h2_accuracy.kinematics import read_offset
 from .model import ArmKinematics, ROOT, TAU_MAX
-from .geometry import SafetyGeometry, load_optics
+from .geometry import (MAX_CAMERA_INCIDENCE_DEG, MIN_CAMERA_SEPARATION_DIAMETERS,
+                       SafetyGeometry, load_optics)
 from .controller import PrecisionController, load_config
 from .trajectory import plan_approach
 from .standing import MAX_COM_SHIFT_M, MIN_SUPPORT_MARGIN_M, WORKCELL_MIN_M, WORKCELL_MAX_M, StandingGeometry
 
 STAGES = ("rp", "calib", "ap")
+MIN_POINT_CLEARANCE_M = .028
+MIN_POINT_LIMIT_MARGIN_DEG = 16.5
+MAX_CALIB_CONDITION = 2.2
+MAX_BACK_OF_HAND_Y = -.15
+MIN_BACK_OF_HAND_Z = 0.
+
+
+def waypoint_joint_bounds(stage):
+    """Seven natural-work joint intervals in degrees."""
+    wrist = ([-45, -15, -25], [15, 15, 25]) if stage == "calib" else ([-20, -12, -20], [15, 12, 20])
+    return np.array([[-60, -55, -35, -35, *wrist[0]], [15, -5, 35, 90, *wrist[1]]])
+
+
+def acceptable_observation(quality):
+    return (quality["back_of_hand_z"] >= MIN_BACK_OF_HAND_Z
+            and quality["back_of_hand_y"] <= MAX_BACK_OF_HAND_Y
+            and quality["max_camera_incidence_deg"] <= MAX_CAMERA_INCIDENCE_DEG
+            and quality["min_camera_2d_sep_diameters"] >= MIN_CAMERA_SEPARATION_DIAMETERS)
 
 
 def read_waypoints(path=None):
@@ -26,6 +46,10 @@ def read_waypoints(path=None):
         raise ValueError("Waypoint base must be torso_link")
     arm = ArmKinematics(tcp_link=data["tcp_link"])
     geo = SafetyGeometry(arm)
+    natural = "selection_criteria" in data
+    if natural:
+        optics = load_optics()
+        heavy = StandingGeometry(arm, hand_mass_scale=1.2)
     ids = set()
     allp = []
     for stage, count in [("rp", 3), ("calib", 18), ("ap", 3)]:
@@ -36,18 +60,27 @@ def read_waypoints(path=None):
                 raise ValueError("Duplicate point id")
             ids.add(row["point_id"])
             q = np.asarray(row["q_target_rad"])
-            T = arm.fk(q)
-            if arm.limit_margin_deg(q) < 15 - 1e-8:
+            frames = arm.frames(q)[0]
+            T = frames[-1]
+            if arm.limit_margin_deg(q) < (MIN_POINT_LIMIT_MARGIN_DEG if natural else 15) - 1e-8:
                 raise ValueError("Waypoint soft limit")
-            if geo.clearance(q) < 0.015:
+            if geo.clearance(q, frames) < (MIN_POINT_CLEARANCE_M if natural else .015):
                 raise ValueError("Waypoint collision")
             if data.get("workcell"):
                 p = T[:3, 3]
                 if np.any(p < WORKCELL_MIN_M) or np.any(p > WORKCELL_MAX_M):
                     raise ValueError("Waypoint outside chemistry workcell")
-                _, _, shift, support = geo.standing.metrics(q)
-                if shift >= MAX_COM_SHIFT_M or support < MIN_SUPPORT_MARGIN_M:
-                    raise ValueError("Waypoint whole-body CoM outside standing bounds")
+                for standing in (geo.standing, heavy) if natural else (geo.standing,):
+                    _, _, shift, support = standing.metrics(q, frames)
+                    if shift >= MAX_COM_SHIFT_M or support < MIN_SUPPORT_MARGIN_M:
+                        raise ValueError("Waypoint whole-body CoM outside standing bounds")
+            if natural:
+                lo, hi = np.deg2rad(waypoint_joint_bounds(stage))
+                if np.any(q < lo) or np.any(q > hi):
+                    raise ValueError(f"{row['point_id']}: waypoint outside natural joint bounds")
+                quality = geo.camera_observation_quality(q, *optics, frames=frames)
+                if not acceptable_observation(quality) or not geo.camera_visibility(q, *optics, frames=frames).all():
+                    raise ValueError(f"{row['point_id']}: waypoint camera observation quality")
             if np.linalg.norm(T[:3, 3] - row["target_position_m"]) > 1e-6:
                 raise ValueError("Waypoint FK position mismatch")
             R = Rotation.from_quat(row["target_quaternion_xyzw"]).as_matrix()
@@ -56,61 +89,78 @@ def read_waypoints(path=None):
             if stage == "ap" and min(np.linalg.norm(T[:3, 3] - p) for p in allp) < 0.02:
                 raise ValueError("AP must be independent")
             allp.append(T[:3, 3])
+    if natural:
+        calib = np.array([row["target_position_m"] for row in data["calib"]])
+        if np.linalg.cond(calib - calib.mean(axis=0)) > MAX_CALIB_CONDITION:
+            raise ValueError("Waypoint calibration position condition number")
     return data
 
 
-def schedule(points, stage, repeats=20, *, include_initial=True):
+def select_waypoints(data, stages, point_ids=None):
+    if point_ids is None:
+        return data
+    requested = set(point_ids)
+    available = {row["point_id"] for stage in stages for row in data[stage]}
+    if requested - available or len(requested) != len(point_ids):
+        raise ValueError("--points 须提供当前阶段内不重复的点名")
+    return {**data, **{stage: [row for row in data[stage] if row["point_id"] in requested]
+                       for stage in stages}}
+
+
+def schedule(points, stage, repeats=20, *, include_initial=None):
     if stage == "calib":
         return [(p, 1) for p in points]
-    initial = [(points[0], 0)] if include_initial else []
+    if include_initial is None:
+        include_initial = repeats > 1
+    initial = [(points[-1], 0)] if include_initial and len(points) > 1 else []
     return initial + [
         (p, trial) for trial in range(1, repeats + 1) for p in points
     ]
 
 
 def near_target_rebound_m(distances):
-    """Largest departure after first coming within 5 mm on a distinct visit."""
+    """Largest departure from the closest distance after entering the last 50 mm."""
     errors = np.asarray(distances)
-    if errors[0] <= .010:  # A repeat visit intentionally starts at the same target.
-        return 0.
     closest = np.minimum.accumulate(errors)
-    return float(np.max(np.where(closest < .005, errors - closest, 0.)))
+    return float(np.max(np.where(closest < .050, errors - closest, 0.), initial=0.))
 
 
 def path_metrics(trajectory, model, geo, margin_deg=15.0, clearance=0.015, standing=None, *,
                  optics=None, sample_step_rad=.008):
     standing = standing or geo.standing
     min_gap = swept_gap = min_limit = min_support = np.inf
-    max_shift = max_interval = 0.
+    max_shift = 0.
     ray_checks = 0
     max_v, max_a = np.zeros(7), np.zeros(7)
-    target = model.fk(trajectory.segments[-1].end)[:3, 3]
+    load_cases = (standing,) if standing is geo.standing else (geo.standing, standing)
+    target = model.fk(trajectory.end)[:3, 3]
     tcp_errors = []
-    for seg in trajectory.segments:
-        travel_rate = seg.speed_bound.sum()
-        intervals = max(2, int(np.ceil(travel_rate * seg.duration / sample_step_rad)))
-        interval = travel_rate * seg.duration / intervals
-        max_interval = max(max_interval, interval)
-        for t in np.linspace(0, seg.duration, intervals + 1):
-            q, v, a = seg.sample(t)
-            max_v, max_a = np.maximum(max_v, abs(v)), np.maximum(max_a, abs(a))
-            frames = model.frames(q)[0]
-            tcp_errors.append(np.linalg.norm(frames[-1, :3, 3] - target))
-            min_limit = min(min_limit, model.limit_margin_deg(q))
-            gap, bound = geo.swept_clearance(q, frames, interval * .5)
-            min_gap, swept_gap = min(min_gap, gap), min(swept_gap, bound)
-            _, _, shift, support = standing.metrics(q, frames)
+    travel = trajectory.speed_bound.sum() * trajectory.duration
+    intervals = max(2, int(np.ceil(travel / sample_step_rad)))
+    half_interval = .5 * travel / intervals
+    for t in np.linspace(0, trajectory.duration, intervals + 1):
+        q, v, a = trajectory.sample(t)
+        max_v, max_a = np.maximum(max_v, abs(v)), np.maximum(max_a, abs(a))
+        frames = model.frames(q)[0]
+        tcp_errors.append(np.linalg.norm(frames[-1, :3, 3] - target))
+        min_limit = min(min_limit, model.limit_margin_deg(q))
+        gap, bound = geo.swept_clearance(q, frames, half_interval)
+        min_gap, swept_gap = min(min_gap, gap), min(swept_gap, bound)
+        for load in load_cases:
+            _, _, shift, support = load.metrics(q, frames)
             max_shift = max(max_shift, shift)
             min_support = min(min_support, support)
-            if optics is not None:
-                visible = geo.camera_visibility(q, *optics, frames=frames)
-                if not visible.all():
-                    raise ValueError(f"Path camera occlusion: {visible.sum()}/{visible.size} at {t:.3f} s in segment")
-                ray_checks += visible.size
+        if optics is not None:
+            visible = geo.camera_visibility(q, *optics, frames=frames)
+            if not visible.all():
+                raise ValueError(f"Path camera occlusion: {visible.sum()}/{visible.size} at {t:.3f} s")
+            ray_checks += visible.size
     # One half interval from the nearest sampled pose. Bound displacement of
     # all moving mass by its farthest radius from any upstream joint.
-    com_guard = max_interval * .5 * geo.motion_radius_m * standing.moving_mass.sum() / standing.mass_kg
-    limit_bound = min_limit - np.rad2deg(max_interval * .5)
+    mass_fraction = max(load.moving_mass.sum() / load.mass_kg for load in load_cases)
+    com_guard = half_interval * geo.motion_radius_m * mass_fraction
+    # Each joint follows the same monotone interpolation between its endpoints.
+    limit_bound = min(model.limit_margin_deg(trajectory.start), model.limit_margin_deg(trajectory.end))
     if limit_bound < margin_deg - 1e-8:
         raise ValueError(f"Path violates soft limit: {min_limit:.2f}°")
     if swept_gap < clearance:
@@ -132,25 +182,13 @@ def validate_path(trajectory, model, geo, margin_deg=15.0, clearance=0.015):
     return path_metrics(trajectory, model, geo, margin_deg, clearance)["clearance_m"]
 
 
-def planned_path(start, target, cfg, model, consistent=True, validate=False, geo=None):
-    path = plan_approach(start, target, cfg, model, consistent)
-    if validate:
-        validate_path(
-            path,
-            model,
-            geo or SafetyGeometry(model),
-            cfg["soft_margin_deg"],
-            cfg["clearance_m"],
-        )
-    return path
-
-
-def preflight(data, cfg, consistent=True, *, reset_between_stages=True, hand_mass_scale=1.,
-              stages=STAGES, repeats=20, include_initial=True, check_optics=False):
+def preflight(data, cfg, *, reset_between_stages=True, hand_mass_scale=1.,
+              stages=STAGES, repeats=20, include_initial=None, check_optics=False):
     arm = ArmKinematics(tcp_link=data["tcp_link"])
     geo = SafetyGeometry(arm)
     standing = geo.standing if hand_mass_scale == 1 else StandingGeometry(arm, hand_mass_scale)
     optics = load_optics() if check_optics else None
+    settle, window = sampling_window(cfg)
     duration = 0.0
     cache = {}
     start = np.array(data["initial_q_rad"])
@@ -161,13 +199,13 @@ def preflight(data, cfg, consistent=True, *, reset_between_stages=True, hand_mas
             target = np.array(row["q_target_rad"])
             key = (tuple(start), tuple(target))
             if key not in cache:
-                path = planned_path(start, target, cfg, arm, consistent)
+                path = plan_approach(start, target, cfg)
                 metrics = path_metrics(
                     path, arm, geo, cfg["soft_margin_deg"], cfg["clearance_m"], standing,
                     optics=optics,
                 )
                 cache[key] = (path.duration, metrics)
-            duration += cache[key][0] + 3.5
+            duration += cache[key][0] + settle + window
             start = target
     checks = [metrics for _, metrics in cache.values()]
     return dict(
@@ -183,7 +221,8 @@ def preflight(data, cfg, consistent=True, *, reset_between_stages=True, hand_mas
         minimum_path_support_margin_bound_mm=min(m["min_support_margin_bound_m"] for m in checks) * 1000,
         peak_command_velocity_rad_s=np.max([m["max_velocity_rad_s"] for m in checks], axis=0).tolist(),
         peak_command_acceleration_rad_s2=np.max([m["max_acceleration_rad_s2"] for m in checks], axis=0).tolist(),
-        max_rebound_after_tcp_within_5mm_mm=max(m["near_target_rebound_m"] for m in checks) * 1000,
+        max_rebound_after_tcp_within_50mm_mm=max(m["near_target_rebound_m"] for m in checks) * 1000,
+        settle_s=settle, window_s=window, dwell_s=settle + window,
         estimated_duration_s=duration,
     )
 
@@ -241,16 +280,19 @@ def run_simulation(
     controller_config=None,
     physics=None,
     waypoints=None,
-    consistent=True,
+    point_ids=None,
     repeats=20,
     stages=STAGES,
-    include_initial=True,
+    include_initial=None,
     check_paths=False,
     progress=True,
 ):
     recording = out is not None
-    data = read_waypoints(waypoints)
+    data = select_waypoints(read_waypoints(waypoints), stages, point_ids)
+    stages = tuple(stage for stage in stages if data[stage])
     cfg = load_config() if controller_config is None else controller_config
+    settle, window = sampling_window(cfg)
+    dwell = settle + window
     if cfg["tcp_link"] != data["tcp_link"]:
         raise ValueError("Controller / waypoint TCP mismatch")
     arm = ArmKinematics(tcp_link=data["tcp_link"])
@@ -269,6 +311,7 @@ def run_simulation(
         or abs(sample_ticks * backend.dt - 1 / c["mocap_hz"]) > 1e-9
     ):
         raise ValueError("Rates must divide physics clock")
+    hold_ticks = int(np.ceil(dwell / period - 1e-10)) * control_ticks
     if recording:
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
@@ -306,7 +349,7 @@ def run_simulation(
                 target = arm.fk(goal)
                 key = (tuple(start), tuple(goal))
                 if key not in paths:
-                    path = planned_path(start, goal, cfg, arm, consistent)
+                    path = plan_approach(start, goal, cfg)
                     if check_paths:
                         checks = (path, arm, geo, cfg["soft_margin_deg"], cfg["clearance_m"], standing)
                         # Both checks bound the motion between samples. Refine when the
@@ -321,15 +364,13 @@ def run_simulation(
                     int(np.ceil(path.duration / backend.dt / control_ticks))
                     * control_ticks
                 )
-                hold_ticks = int(round(3.5 / backend.dt)) + sample_ticks
-                join_time = path.segments[0].duration
                 is_trace = recording and stage == "ap" and trial == 1 and row["point_id"] == "E"
                 if recording:
-                    tangent = arm.jacobian(goal)[:3] @ np.asarray(cfg["approach_offset_rad"])
+                    tangent = arm.jacobian(goal)[:3] @ (goal - start)
                     tangent /= max(np.linalg.norm(tangent), 1e-12)
                 if is_trace:
                     trace_reference = dict(stage=stage, point_id=row["point_id"], trial=trial,
-                                           join_after_arrival_s=join_time - move_ticks * backend.dt)
+                                           move_duration_s=move_ticks * backend.dt)
                 errors = []
                 motion_errors = []
                 hold_positions = []
@@ -340,19 +381,13 @@ def run_simulation(
                 saturation_count = 0
                 max_shift = overshoot = 0.
                 support_margin = np.inf
-                join_sample_distance = np.inf
-                measured_join_speed = None
+                arrival_error = None
                 for k in range(move_ticks + hold_ticks):
-                    if recording and k == move_ticks:
-                        events.writerow(
-                            [
-                                tick * backend.dt,
-                                stage,
-                                row["point_id"],
-                                trial,
-                                "initial" if trial == 0 else "arrived",
-                            ]
-                        )
+                    if k == move_ticks:
+                        arrival_error = float(np.linalg.norm(arm.fk(backend.truth)[:3, 3] - target[:3, 3]) * 1000)
+                        if recording:
+                            events.writerow([tick * backend.dt, stage, row["point_id"], trial,
+                                             "initial" if trial == 0 else "arrived"])
                     cmd = None
                     if tick % control_ticks == 0:
                         qd, vd, _ = path.sample(min(k * backend.dt, path.duration))
@@ -361,8 +396,8 @@ def run_simulation(
                             saturation_count += int(controller.saturated.any())
                     if tick % sample_ticks == 0:
                         elapsed = (k - move_ticks) * backend.dt
-                        in_window = 2.5 <= elapsed < 3.5
-                        if recording or in_window:
+                        in_window = settle - 1e-10 <= elapsed < dwell - 1e-10
+                        if recording or elapsed >= 0:
                             q_truth = backend.truth
                             frames = arm.frames(q_truth)[0]
                             truth = frames[-1]
@@ -372,6 +407,9 @@ def run_simulation(
                             relative_rotation = target[:3, :3].T @ truth[:3, :3]
                             window_errors.append(error)
                             window_angles.append(np.rad2deg(Rotation.from_matrix(relative_rotation).magnitude()))
+                        if elapsed >= 0:
+                            errors.append(error)
+                            hold_times.append(elapsed)
                         if recording:
                             _, _, shift, support = standing.metrics(q_truth, frames)
                             max_shift = max(max_shift, shift)
@@ -387,44 +425,39 @@ def run_simulation(
                             qm, _ = plant.observe(rng=rng)
                             joints.writerow([f"{now:.6f}", *qm])
                             motion_errors.append(error * .001)
-                            join_distance = abs(k * backend.dt - join_time)
-                            if len(path.segments) > 1 and join_distance < join_sample_distance:
-                                join_sample_distance = join_distance
-                                measured_join_speed = float(np.linalg.norm(plant.data.qvel[plant.dofs]))
                             signed_mm = dx_mm @ tangent
-                            if k * backend.dt >= join_time:
+                            if elapsed >= 0 or error <= 50.:
                                 overshoot = max(overshoot, signed_mm)
-                            if k >= move_ticks:
-                                errors.append(error)
-                                hold_times.append(elapsed)
                             if in_window:
                                 hold_positions.append(truth[:3, 3])
                             if is_trace:
+                                q_ref, dq_ref, _ = path.sample(k * backend.dt)
+                                ref_error = np.linalg.norm(arm.fk(q_ref)[:3, 3] - target[:3, 3]) * 1000
                                 trace.append(
-                                    [elapsed, error, *dx_mm, signed_mm,
+                                    [elapsed, error, ref_error, *dx_mm, signed_mm,
                                      np.linalg.norm(plant.data.qvel[plant.dofs]),
-                                     *path.sample(k * backend.dt)[1]]
+                                     *dq_ref]
                                 )
                     tau = backend.step(cmd)
                     peak = np.maximum(peak, abs(tau))
                     tick += 1
                 visit = dict(
                     stage=stage, point_id=row["point_id"], trial=trial,
+                    arrival_error_mm=arrival_error,
                     steady_mean_error_mm=float(np.mean(window_errors)),
+                    steady_max_error_mm=float(np.max(window_errors)),
                     steady_mean_orientation_error_deg=float(np.mean(window_angles)),
+                    settling_02mm_s=settling_time(np.asarray(hold_times), np.asarray(errors), .2),
+                    settling_005mm_s=settling_time(np.asarray(hold_times), np.asarray(errors), .05),
                     peak_nm=peak.tolist(),
                 )
                 if recording:
-                    times, errors = np.array(hold_times), np.array(errors)
                     visit.update(
-                        settling_02mm_s=settling_time(times, errors, .2),
-                        settling_005mm_s=settling_time(times, errors, .05),
-                        max_hold_error_mm=float(errors.max()),
+                        max_hold_error_mm=float(max(errors)),
                         steady_peak_to_peak_mm=float(np.max(np.ptp(hold_positions, axis=0)) * 1000),
                         saturated_updates=saturation_count,
                         terminal_tangent_overshoot_mm=float(overshoot),
-                        simulated_rebound_after_tcp_within_5mm_mm=1000 * near_target_rebound_m(motion_errors),
-                        simulated_speed_at_splice_rad_s=measured_join_speed,
+                        simulated_rebound_after_tcp_within_50mm_mm=1000 * near_target_rebound_m(motion_errors),
                         max_simulated_com_shift_mm=max_shift * 1000,
                         min_simulated_support_margin_mm=support_margin * 1000,
                     )
@@ -453,18 +486,23 @@ def run_simulation(
             mean_position_mm=float(np.mean(positions)),
             max_orientation_deg=max(v["steady_mean_orientation_error_deg"] for v in group),
             peak_torque_percent=float(np.max(np.array([v["peak_nm"] for v in group]) / TAU_MAX) * 100),
+            settled_005mm_by_window=sum(v["settling_005mm_s"] is not None and v["settling_005mm_s"] <= settle
+                                        for v in group),
         )
     if progress:
-        print("\n到位汇总（误差为到位后 2.5–3.5 s 均值，力矩按各轴 URDF 峰值计）")
+        print(f"\n到位汇总（误差取到位后 [{settle:g}, {dwell:g}) s，力矩按各轴 URDF 峰值计）")
         for stage, metrics in summary.items():
             label = "合计" if stage == "total" else stage.upper()
             print(f"{label} {metrics['count']} 次 | 位置误差最大/平均: "
                   f"{metrics['max_position_mm']:.3f}/{metrics['mean_position_mm']:.3f} mm"
                   f" | 最大姿态误差: {metrics['max_orientation_deg']:.3f}°"
-                  f" | 最高力矩比例: {metrics['peak_torque_percent']:.1f}%", flush=True)
+                  f" | 最高力矩比例: {metrics['peak_torque_percent']:.1f}%"
+                  f" | {settle:g} s 内稳定进入 0.05 mm: {metrics['settled_005mm_by_window']}/{metrics['count']}",
+                  flush=True)
     report = dict(
         controller=mode,
-        consistent_approach=consistent,
+        trajectory="minimum_jerk",
+        settle_s=settle, window_s=window, dwell_s=dwell,
         physics=dict(c),
         controller_config=cfg,
         seed=c["seed"],
@@ -484,9 +522,9 @@ def run_simulation(
         )
         np.savetxt(
             out / "trace.csv",
-            np.array(trace).reshape(-1, 14),
+            np.array(trace).reshape(-1, 15),
             delimiter=",",
-            header="time_after_arrival_s,error_mm,dx_mm,dy_mm,dz_mm,terminal_along_mm,measured_speed_rad_s,"
+            header="time_after_arrival_s,error_mm,ref_error_mm,dx_mm,dy_mm,dz_mm,terminal_along_mm,measured_speed_rad_s,"
                    "ref_v1_rad_s,ref_v2_rad_s,ref_v3_rad_s,ref_v4_rad_s,ref_v5_rad_s,ref_v6_rad_s,ref_v7_rad_s",
             comments="",
         )
@@ -496,6 +534,8 @@ def run_simulation(
 def evaluate_pipeline(out):
     out = Path(out).resolve()
     result = out / "evaluation"
+    report = json.loads((out / "run.json").read_text())
+    settle, window = sampling_window(report["controller_config"])
 
     def run(script, args):
         p = subprocess.run(
@@ -520,6 +560,8 @@ def evaluate_pipeline(out):
             out / stage / "events.csv",
             "--out",
             result / stage,
+            "--settle-s", settle,
+            "--window-s", window,
         ]
         if stage == "calib":
             args += [
@@ -549,7 +591,6 @@ def evaluate_pipeline(out):
     ap = rows(result / "ap/ap_summary.csv")
     ad = rows(result / "ap/ap_distances.csv")
     cal = yaml.safe_load((result / "calib/world_to_torso_calib.yaml").read_text())
-    report = json.loads((out / "run.json").read_text())
     visits = [v for v in report["visits"] if v["trial"] > 0]
     settles = [v["settling_02mm_s"] for v in visits]
     fine_settles = [v.get("settling_005mm_s") for v in visits]
@@ -567,10 +608,10 @@ def evaluate_pipeline(out):
         ad_max_mm=max(float(v["abs_ad_mm"]) for v in ad),
         ap_rp_max_mm=max(float(v["rp_mm"]) for v in ap),
         settling_02mm_s=None if None in settles else max(settles),
-        settled_before_2_5s=sum(s is not None and s <= 2.5 for s in settles),
+        settle_s=settle, window_s=window, dwell_s=settle + window,
+        settled_02mm_by_window=sum(s is not None and s <= settle for s in settles),
         settling_005mm_s=None if None in fine_settles else max(fine_settles),
-        settled_005mm_before_2_5s=(sum(s is not None and s <= 2.5 for s in fine_settles)
-                                  if "settling_005mm_s" in visits[0] else None),
+        settled_005mm_by_window=sum(s is not None and s <= settle for s in fine_settles),
         visits=len(visits),
         peak_torque_percent=max(report["peak_fraction"]) * 100,
         peak_torque_nm=report["peak_nm"],
@@ -579,8 +620,9 @@ def evaluate_pipeline(out):
         saturated_updates=sum(v["saturated_updates"] for v in report["visits"]),
         steady_peak_to_peak_mm=max(v["steady_peak_to_peak_mm"] for v in visits),
         terminal_tangent_overshoot_mm=logged_metric("terminal_tangent_overshoot_mm", max),
-        simulated_rebound_after_tcp_within_5mm_mm=logged_metric("simulated_rebound_after_tcp_within_5mm_mm", max),
-        minimum_simulated_splice_speed_rad_s=logged_metric("simulated_speed_at_splice_rad_s", min),
+        simulated_rebound_after_tcp_within_50mm_mm=logged_metric("simulated_rebound_after_tcp_within_50mm_mm", max),
+        worst_arrival_error_mm=max(v["arrival_error_mm"] for v in visits),
+        worst_steady_error_mm=max(v["steady_max_error_mm"] for v in visits),
         worst_steady_mean_error_mm=max(v["steady_mean_error_mm"] for v in visits),
         max_simulated_com_shift_mm=logged_metric("max_simulated_com_shift_mm", max),
         min_simulated_support_margin_mm=logged_metric("min_simulated_support_margin_mm", min),

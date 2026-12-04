@@ -541,22 +541,22 @@ def spatial_poses(output, points):
     ylines = (.240, .201, .161, .122)
     low, high = geometry["ground_height_range_m"]
     metrics = (f"TCP 离地     {low:.3f}–{high:.3f} m",
-               f"点位质心最大偏移     {geometry['max_com_shift_mm']:.2f} mm",
+               f"点位加重后最大 ΔCoM     {geometry['max_com_shift_with_20pct_hand_mm']:.2f} mm",
                f"加重轨迹偏移上界     {points['paths']['sim']['maximum_path_com_shift_bound_mm']:.2f} mm",
-               "4 台相机在每个点均看到 4 球")
+               f"四机四球视线     {geometry['visible_point_ray_checks']}/384 条")
     for y, line in zip(ylines, metrics):
         fig.text(.636, y, line, fontsize=11.5)
     save(fig, output, 4)
 
 
-def timeline(ax, join, labels=False):
-    ax.axvspan(join, 0, color="#f3c88b", alpha=.34, lw=0)
-    ax.axvspan(0, 2.5, color="#d7e7f4", alpha=.65, lw=0)
-    ax.axvspan(2.5, 3.5, color="#ccebdc", alpha=.85, lw=0)
-    for x, color in ((join, "#a46e37"), (0, "#41677b"), (2.5, GREEN), (3.5, GREEN)):
+def timeline(ax, settle, dwell, labels=False):
+    ax.axvspan(0, settle, color="#d7e7f4", alpha=.65, lw=0)
+    ax.axvspan(settle, dwell, color="#ccebdc", alpha=.85, lw=0)
+    for x, color in ((0, "#41677b"), (settle, GREEN), (dwell, GREEN)):
         ax.axvline(x, c=color, lw=.8, ls="--")
     if labels:
-        for x, label in ((join / 2, "收口"), (1.25, "等待 2.5 s"), (3.0, "取窗 1.0 s")):
+        for x, label in ((settle / 2, f"等待 {settle:.1f} s"),
+                         ((settle + dwell) / 2, f"取窗 {dwell - settle:.1f} s")):
             ax.text(x, .94, label, ha="center", va="top", color=INK,
                     transform=ax.get_xaxis_transform(), fontsize=10.5)
 
@@ -567,38 +567,44 @@ def trajectory_plot(output, results):
     raw = np.genfromtxt(results / "trace.csv", names=True, delimiter=",")
     time = raw["time_after_arrival_s"]
     v = np.array([raw[f"ref_v{i}_rad_s"] for i in range(1, 8)])
-    join = run["trace_reference"]["join_after_arrival_s"]
-    fig = sheet("连续平滑进近与到位采样",
-                "受扰动闭环仿真曲线  ·  AP / E 的第 1 次到位  ·  时间零点为发出到位事件")
-    card(fig, (.041, .446, .576, .394), "位置误差与等待窗口")
-    ax = fig.add_axes([.100, .508, .494, .270])
-    timeline(ax, join, labels=True)
-    ax.semilogy(time, np.maximum(raw["error_mm"], .001), c=INK, lw=1.65, label="TCP 三维位置误差")
+    settle, dwell = run["settle_s"], run["dwell_s"]
+    fig = sheet("单段平滑进近与到位采样",
+                "MuJoCo 受扰动闭环  ·  D → E 第 1 次进近  ·  0 s 为轨迹到位事件")
+    card(fig, (.041, .446, .576, .394), "TCP 距离误差与稳态窗")
+    ax = fig.add_axes([.100, .529, .494, .243])
+    timeline(ax, settle, dwell, labels=True)
+    ax.semilogy(time, np.maximum(raw["error_mm"], .001), c=INK, lw=1.65, label="闭环 TCP")
+    ax.semilogy(time, np.maximum(raw["ref_error_mm"], .001), c=BLUE, ls="--", lw=1.3, label="规划 TCP")
     ax.axhline(.05, c="#666480", ls=":", lw=1.4)
-    ax.text(1.51, .067, "0.05 mm", color="#666480", fontsize=9)
-    ax.set(xlim=(time[0], 3.5), ylim=(.001, max(raw["error_mm"]) * 5), ylabel="距离误差（mm）")
+    ax.text(.12, .071, "0.05 mm", color="#666480", fontsize=9)
+    ax.set(xlim=(time[0], dwell), ylim=(.001, max(raw["error_mm"]) * 5), ylabel="距离误差（mm）")
     ax.set_xlabel("相对到位时间（s）", labelpad=4)
     ax.grid(alpha=.62, which="major")
-    card(fig, (.041, .075, .576, .335), "7 轴指令速度与实际合速度")
+    ax.legend(loc="upper center", bbox_to_anchor=(.55, -.26), ncol=2, fontsize=10,
+              borderaxespad=0, frameon=False)
+
+    card(fig, (.041, .075, .576, .335), "七轴指令速度与实际合速度")
     ax = fig.add_axes([.100, .172, .494, .184])
-    timeline(ax, join)
+    timeline(ax, settle, dwell)
     for i, (line, color) in enumerate(zip(v, JOINT_COLORS), 1):
         ax.plot(time, line, c=color, lw=1.35, label=f"J{i}")
     ax.plot(time, raw["measured_speed_rad_s"], c=INK, ls=":", lw=1.45, label="实际合速度")
-    ax.set(xlim=(time[0], 3.5), ylabel="速度（rad/s）", xlabel="相对到位时间（s）")
+    ax.set(xlim=(time[0], dwell), ylabel="速度（rad/s）", xlabel="相对到位时间（s）")
     ax.grid(alpha=.62)
     ax.legend(loc="upper center", bbox_to_anchor=(.50, -.32), ncol=8, fontsize=9,
               borderaxespad=0, frameon=False, handlelength=1.25, columnspacing=.85)
 
-    card(fig, (.642, .472, .320, .367), "收口放大 · 衔接时七轴都在运动")
-    ax = fig.add_axes([.700, .585, .234, .187])
-    timeline(ax, join)
-    for i, (line, color) in enumerate(zip(v, JOINT_COLORS), 1):
-        ax.plot(time, line, c=color, lw=1.45)
-    ax.set(xlim=(join - .15, .18), ylim=(-.053, .067), xlabel="相对到位时间（s）", ylabel="指令速度（rad/s）")
+    card(fig, (.642, .472, .320, .367), "最后 50 mm 进近")
+    ax = fig.add_axes([.700, .592, .234, .182])
+    timeline(ax, settle, dwell)
+    ax.plot(time, raw["error_mm"], c=INK, lw=1.55)
+    ax.plot(time, raw["ref_error_mm"], c=BLUE, ls="--", lw=1.35)
+    entry = time[np.flatnonzero(raw["ref_error_mm"] < 50)[0]]
+    ax.set(xlim=(entry, .25), ylim=(-1.5, 51), xlabel="相对到位时间（s）", ylabel="距离误差（mm）")
     ax.grid(alpha=.61)
-    ax.text(join, .058, "衔接", color="#8a531d", fontsize=10, ha="center", va="center")
-    fig.text(.658, .509, "末段速度方向固定，接上后连续减速，到终点归零。", fontsize=10.5, color=MUTED)
+    fig.text(.658, .533, "规划 TCP 距离单调下降", color=BLUE, fontsize=10.5)
+    fig.text(.658, .497, f"{summary['visits']} 次有效到位中，闭环最大回升 "
+             f"{summary['simulated_rebound_after_tcp_within_50mm_mm']:.3f} mm", fontsize=9.5, color=MUTED)
 
     card(fig, (.642, .075, .320, .363), f"{summary['visits']} 次到位的各轴力矩峰值")
     ax = fig.add_axes([.698, .151, .229, .225])
@@ -607,13 +613,14 @@ def trajectory_plot(output, results):
     y = np.arange(7)
     ax.barh(y, np.full(7, 100), height=.62, color="#eaf0f4")
     ax.barh(y, fraction, height=.62, color=JOINT_COLORS)
-    ax.axvline(65, color=MUTED, lw=1, ls="--")
+    budget = run["controller_config"]["torque_fraction"] * 100
+    ax.axvline(budget, color=MUTED, lw=1, ls="--")
     for j, (pc, nm) in enumerate(zip(fraction, used)):
         ax.text(pc + 2., j, f"{nm:.2f} N·m", fontsize=9, va="center")
     ax.set(yticks=y, yticklabels=[f"J{j}" for j in range(1, 8)], ylim=(6.6, -.6),
-           xticks=[0, 25, 50, 65, 100], xlim=(0, 100), xlabel="占 URDF 峰值力矩的比例（%）")
+           xticks=[0, 25, 50, budget, 100], xlim=(0, 100), xlabel="占 URDF 峰值力矩的比例（%）")
     ax.tick_params(axis="both", labelsize=9, length=2)
-    fig.text(.658, .090, "虚线为软件预算 65%。", color=MUTED, fontsize=10)
+    fig.text(.658, .090, f"虚线为软件预算 {budget:g}%。", color=MUTED, fontsize=10)
     save(fig, output, 5)
 
 
@@ -624,7 +631,7 @@ def preview(output, points):
     dt = playback.plant.model.opt.timestep
     while playback.row["point_id"] != point:
         playback.advance((playback.total_ticks - playback.visit_tick) * dt)
-    playback.advance(playback.move_ticks * dt + 1.0)
+    playback.advance(playback.move_ticks * dt + playback.settle_s)
     model, data = playback.plant.model, playback.plant.data
     wrist = data.body(WRIST)
     center, R = wrist.xpos.copy(), wrist.xmat.reshape(3, 3).copy()
@@ -703,49 +710,50 @@ def waypoint_bounds(output, points):
              color=MUTED, fontsize=10)
     fig.text(.529, .478, f"蓝色为台面范围 · 前沿 X = {bench[0, 0]:.0f} mm", color=MUTED, fontsize=10)
 
-    card(fig, (.041, .066, .566, .365), "24 点净空、质心偏移与关节限位裕度")
-    ax = fig.add_axes([.094, .158, .440, .188])
-    limits = ax.twinx()
-    idx = np.arange(len(rows))
-    for plot, key, offset, color, label in (
-        (ax, "clearance_mm", -.24, BLUE, "净空"),
-        (ax, "com_shift_mm", 0, "#b76a17", "质心偏移"),
-        (limits, "limit_margin_deg", .24, GREEN, "硬限位裕度"),
-    ):
-        plot.bar(idx + offset, [row[key] for row in rows], width=.22, color=color, label=label)
-    ax.set_ylim(0, 1.12 * max(work["min_clearance_mm"], work["max_com_shift_mm"],
-                              max(max(row["clearance_mm"], row["com_shift_mm"]) for row in rows)))
-    limits.set_ylim(0, 1.12 * max(work["min_limit_margin_deg"], max(row["limit_margin_deg"] for row in rows)))
-    for plot, threshold, color, label in (
-        (ax, work["min_clearance_mm"], BLUE, "净空下限"),
-        (ax, work["max_com_shift_mm"], "#b76a17", "质心上限"),
-        (limits, work["min_limit_margin_deg"], GREEN, "限位下限"),
-    ):
-        plot.axhline(threshold, color=color, ls="--", linewidth=1.15, label=f"{label} {threshold:g}")
-    ax.set(xlim=(-.6, len(idx) - .4), xticks=idx, xticklabels=[row["point_id"] for row in rows],
-           ylabel="净空与质心偏移（mm）")
-    limits.set_ylabel("硬限位裕度（°）", color=GREEN)
-    ax.tick_params(axis="x", labelsize=9, labelrotation=45)
-    for plot in (ax, limits):
-        plot.yaxis.set_major_locator(MaxNLocator(nbins=5))
-    ax.set_axisbelow(True)
-    ax.yaxis.grid(alpha=.65)
-    handles, labels = ax.get_legend_handles_labels()
-    more_handles, more_labels = limits.get_legend_handles_labels()
-    fig.legend(handles + more_handles, labels + more_labels, loc="center",
-               bbox_to_anchor=(.322, .102), ncol=3, fontsize=9, frameon=False)
+    limits = points["selection_criteria"]
+    card(fig, (.041, .063, .370, .361), "自然关节与手背方向")
+    bounds = limits["joint_bounds_deg"]
+    for i, (lo, hi) in enumerate(bounds["rp"][:4]):
+        x = .055 + (i % 2) * .175
+        y = .353 - (i // 2) * .035
+        fig.text(x, y, f"J{i + 1} {JOINT_NAMES[i]}   {lo:+d}° 至 {hi:+d}°", color=INK, fontsize=10.6)
+    for x, text in zip((.055, .153, .239, .324), ("腕部", "J5 横滚", "J6 俯仰", "J7 偏航")):
+        fig.text(x, .271, text, color=BLUE, weight="bold", fontsize=10)
+    for y, stage, label in ((.238, "rp", "RP / AP"), (.205, "calib", "标定")):
+        fig.text(.055, y, label, fontsize=10.5)
+        for x, (lo, hi) in zip((.153, .239, .324), bounds[stage][4:]):
+            fig.text(x, y, f"{lo:+d}° 至 {hi:+d}°", fontsize=9.6)
+    fig.text(.055, .155, "手背朝右或右上，掌心朝内或朝下", fontsize=11, weight="bold")
+    fig.text(.055, .118, f"手背法向 −Y_tcp 的 Z ≥ {limits['min_back_of_hand_z']:g}，"
+             f"Y ≤ {limits['max_back_of_hand_y']:g}", color=MUTED, fontsize=10)
+    fig.text(.055, .084, f"模型中手背仰角 {min(row['back_of_hand_elevation_deg'] for row in rows):.1f}°"
+             f"–{max(row['back_of_hand_elevation_deg'] for row in rows):.1f}°", color=MUTED, fontsize=9.7)
 
-    card(fig, (.634, .066, .328, .365), "K01–K18 腕部角度覆盖")
-    ax = fig.add_axes([.680, .158, .256, .188])
-    wrist = np.rad2deg([row["q_target_rad"][4:] for row in points["calib"]])
-    for values, label, color in zip(wrist.T, ("横滚", "俯仰", "偏航"), (BLUE, "#b76a17", GREEN)):
-        ax.plot(values, color=color, marker=".", label=label, lw=1.3)
-    ax.set(ylabel="关节角（°）", xticks=[0, 4, 8, 12, 17],
-           xticklabels=[points["calib"][i]["point_id"] for i in (0, 4, 8, 12, 17)])
-    ax.grid(alpha=.7)
-    ax.legend(loc="lower center", bbox_to_anchor=(.50, 1.02), ncol=3, fontsize=9, frameon=False)
-    fig.text(.649, .099, f"标定位置条件数  {geometry['calibration_condition_number']:.2f}  ·  "
-             f"双脚支撑裕度 ≥ {geometry['min_support_margin_mm']:.1f} mm", color=MUTED, fontsize=9.5)
+    card(fig, (.437, .063, .525, .361), "每个到位姿态的四机最差值")
+    for rect, key, threshold, label, span in (
+        ([.477, .173, .205, .173], "max_camera_incidence_deg",
+         limits["max_camera_incidence_deg"], "最大入射角（°）", (25, 65)),
+        ([.728, .173, .212, .173], "min_camera_2d_sep_diameters",
+         limits["min_camera_2d_sep_diameters"], "最小球距 / 表观球径", (1.85, 3.05)),
+    ):
+        ax = fig.add_axes(rect)
+        ax.set_axisbelow(True)
+        ax.yaxis.grid(alpha=.75)
+        ax.axhline(threshold, color=RED, ls="--", lw=1)
+        start = 0
+        for stage, _, color, shape in STAGES:
+            group = points[stage]
+            ax.scatter(np.arange(start, start + len(group)), [row[key] for row in group],
+                       c=color, marker=shape, s=29, ec="white", lw=.4, zorder=3)
+            start += len(group)
+        ax.set(xlim=(-.7, 23.7), ylim=span, xticks=[1, 11.5, 22], xticklabels=["RP", "标定", "AP"],
+               ylabel=label)
+        ax.tick_params(axis="both", labelsize=9, length=2)
+    fig.text(.453, .120, f"四机 384/384 条视线  ·  每台入射角 ≤ {limits['max_camera_incidence_deg']:g}°"
+             f"  ·  四球间距 ≥ {limits['min_camera_2d_sep_diameters']:.1f} 倍球径", color=MUTED, fontsize=10)
+    fig.text(.453, .084, f"标定位置条件数 {geometry['calibration_condition_number']:.2f}"
+             f"  ·  点位净空 ≥ {geometry['min_clearance_mm']:.1f} mm"
+             f"  ·  双脚支撑裕度 ≥ {geometry['min_support_margin_mm']:.1f} mm", color=MUTED, fontsize=10)
     save(fig, output, 7)
 
 

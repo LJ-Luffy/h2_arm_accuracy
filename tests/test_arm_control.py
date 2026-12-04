@@ -12,12 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from h2_accuracy.kinematics import ArmModel
 from h2_control.model import ArmKinematics, MODEL, TAU_MAX
-from h2_control.geometry import SafetyGeometry, box_gap, load_optics, ray_box
+from h2_control.geometry import SafetyGeometry, box_gap, load_optics, marker_projection, ray_box
 from h2_control.ik import solve_ik
 from h2_control.trajectory import MinimumJerk, plan_approach
 from h2_control.controller import PrecisionController, load_config
-from h2_control.experiment import near_target_rebound_m, read_waypoints, schedule, validate_path
-from h2_control.real import CommandGuard, RealBackend
+from h2_control.experiment import (STAGES, acceptable_observation, near_target_rebound_m,
+                                   read_waypoints, schedule, validate_path, waypoint_joint_bounds)
+from h2_control.real import ArmFeedback, CommandGuard, RealBackend
 
 
 class ModelTests(unittest.TestCase):
@@ -118,66 +119,58 @@ class PlanningTests(unittest.TestCase):
         self.assertLessEqual(max(max(abs(v)) for _, v, _ in samples), 0.3 + 1e-10)
         self.assertLessEqual(max(max(abs(a)) for _, _, a in samples), 0.4 + 1e-10)
 
-    def test_consistent_approach_same_final_segment(self):
-        q = np.array(self.points["rp"][1]["q_target_rad"])
-        starts = [self.points["initial_q_rad"], self.points["rp"][0]["q_target_rad"]]
-        paths = [plan_approach(s, q, self.cfg, self.arm) for s in starts]
-        for attr in ("start", "end"):
-            np.testing.assert_array_equal(
-                getattr(paths[0].segments[-1], attr),
-                getattr(paths[1].segments[-1], attr),
-            )
-        self.assertEqual(paths[0].segments[-1].duration, paths[1].segments[-1].duration)
+    def test_formal_legs_have_one_velocity_peak_and_no_50mm_rebound(self):
+        for stage in STAGES:
+            start = np.array(self.points["initial_q_rad"])
+            for row, _ in schedule(self.points[stage], stage, repeats=2):
+                target = np.array(row["q_target_rad"])
+                path = plan_approach(start, target, self.cfg)
+                self.assertIsInstance(path, MinimumJerk)
+                q, v, a = map(np.array, zip(*(path.sample(t) for t in np.linspace(0, path.duration, 101))))
+                np.testing.assert_array_equal(q[0], start)
+                np.testing.assert_array_equal(q[-1], target)
+                self.assertTrue(np.all(np.diff(q, axis=0) * (target - start) >= 0))
+                for speed in abs(v).T:
+                    if speed.max() > 0:
+                        self.assertEqual(np.argmax(speed), 50)
+                        self.assertTrue(np.all(np.diff(speed[:51]) > 0))
+                        self.assertTrue(np.all(np.diff(speed[50:]) < 0))
+                self.assertTrue(np.all(abs(v) <= np.array(self.cfg["velocity"]) + 1e-10))
+                self.assertTrue(np.all(abs(a) <= np.array(self.cfg["acceleration"]) + 1e-10))
+                tip = self.arm.fk(target)[:3, 3]
+                errors = [np.linalg.norm(self.arm.fk(p)[:3, 3] - tip) for p in q]
+                self.assertLess(near_target_rebound_m(errors), 1e-9)
+                start = target
+        self.assertAlmostEqual(near_target_rebound_m([.08, .049, .025, .032, 0.]), .007)
+        self.assertAlmostEqual(near_target_rebound_m([.008, .018, .0]), .010)
 
-    def test_continuous_approach_never_stops_at_the_splice_or_on_revisit(self):
-        target = np.array(self.points["rp"][1]["q_target_rad"])
-        offset = np.array(self.cfg["approach_offset_rad"])
-        for start in (self.points["initial_q_rad"], self.points["rp"][0]["q_target_rad"],
-                      target, target - offset):
-            path = plan_approach(start, target, self.cfg, self.arm)
-            blend, tail = path.segments
-            q0, v0, a0 = blend.sample(blend.duration)
-            q1, v1, a1 = tail.sample(0)
-            for a, b in zip((q0, v0, a0), (q1, v1, a1)):
-                np.testing.assert_allclose(a, b, atol=1e-13)
-            np.testing.assert_allclose(v1, 2 * offset / tail.duration, atol=1e-13)
-            self.assertGreater(np.linalg.norm(v1), .05)
-            samples = [path.sample(t) for t in np.linspace(0, path.duration, 801)]
-            v = np.array([v for _, v, _ in samples])
-            a = np.array([a for _, _, a in samples])
-            self.assertTrue(np.all(np.linalg.norm(v[1:-1], axis=1) > 1e-8))
-            self.assertTrue(np.all(abs(v) <= np.array(self.cfg["velocity"]) + 1e-10))
-            self.assertTrue(np.all(abs(a) <= np.array(self.cfg["acceleration"]) + 1e-10))
-            stop, speed, acceleration = path.sample(path.duration)
-            np.testing.assert_array_equal(stop, target)
-            np.testing.assert_array_equal(speed, np.zeros(7))
-            np.testing.assert_array_equal(acceleration, np.zeros(7))
-            tail_v = np.array([tail.sample(t)[1] for t in np.linspace(0, tail.duration, 201)])
-            self.assertTrue(np.all(tail_v[:-1] * offset > 0))
-            self.assertTrue(np.all(np.diff(abs(tail_v), axis=0) < 0))
+    def test_pinhole_pair_separation_and_camera_incidence(self):
+        grid = np.array([[-.015, -.015, 1.], [.015, -.015, 1.],
+                         [-.015, .015, 1.], [.015, .015, 1.]])
+        def make_ratio(points):
+            return marker_projection(points, np.zeros(3), np.eye(3), np.full(4, .01))
+        self.assertAlmostEqual(make_ratio(grid), 3., delta=.002)
+        # The last two spheres have different depths, with the same image coordinates.
+        grid[-1] = grid[-2] * 1.25
+        self.assertAlmostEqual(make_ratio(grid), 0.)
+        grid[-1, -1] = -1
+        self.assertEqual(make_ratio(grid), 0.)
 
-    def test_approach_limit_rejection(self):
-        with self.assertRaises(ValueError):
-            plan_approach(
-                np.zeros(7), self.arm.lower + np.deg2rad(15), self.cfg, self.arm
-            )
-
-    def test_ap_transfer_does_not_pass_the_target_early(self):
-        start, end = (p["q_target_rad"] for p in self.points["ap"][:2])
-        target = self.arm.fk(end)[:3, 3]
-        for scale in (1., .5):
-            cfg = {**self.cfg, "velocity": np.asarray(self.cfg["velocity"]) * scale}
-            path = plan_approach(start, end, cfg, self.arm)
-            errors = [np.linalg.norm(self.arm.fk(path.sample(t)[0])[:3, 3] - target)
-                      for t in np.linspace(0, path.duration, 801)]
-            self.assertLessEqual(near_target_rebound_m(errors), .001)
+        frames = np.array([np.eye(4)])
+        points = np.array([[-.02, 0, -.02], [.02, 0, -.02], [-.02, 0, .02], [.02, 0, .02]])
+        c = lambda pos: {"position_m": pos, "look_at_m": [0., 0., 0.], "fov_deg": [60, 50]}
+        quality = self.geo.camera_observation_quality(None, np.eye(4),
+                    [c([0., -2., 0.]), c([0., 2., 0.]), c([np.sqrt(3), -1., 0.])], points, frames=frames)
+        np.testing.assert_allclose(quality["camera_incidence_deg"], [0., 180., 60.], atol=1e-12)
+        self.assertEqual(quality["back_of_hand_z"], 0.)
+        self.assertFalse(acceptable_observation(quality))
 
     def test_swept_path_and_invalid_path(self):
         q = self.points["rp"][0]["q_target_rad"]
-        path = plan_approach(self.points["initial_q_rad"], q, self.cfg, self.arm)
+        path = plan_approach(self.points["initial_q_rad"], q, self.cfg)
         self.assertGreater(validate_path(path, self.arm, self.geo), 0.023)
         bad = plan_approach(
-            self.points["initial_q_rad"], self.arm.lower, self.cfg, consistent=False
+            self.points["initial_q_rad"], self.arm.lower, self.cfg
         )
         with self.assertRaises(ValueError):
             validate_path(bad, self.arm, self.geo)
@@ -190,22 +183,36 @@ class PlanningTests(unittest.TestCase):
         self.assertLessEqual(height.min(), 1.06)
         self.assertTrue(1.38 <= height.max() <= 1.44)
         self.assertTrue(np.all(np.ptp(xyz, axis=0) > [.203, .286, .276]))
-        for p in points:
-            q = np.array(p["q_target_rad"])
-            self.assertGreaterEqual(self.arm.limit_margin_deg(q), 15)
-            self.assertGreater(self.geo.clearance(q), 0.025)
-            visible = self.geo.camera_visibility(q, offset, cameras, markers)
-            np.testing.assert_array_equal(visible, np.ones((4, 4), dtype=bool))
-            self.assertEqual(visible.sum(axis=1).tolist(), p["visible_markers_per_camera"])
+        visible_rays = 0
+        for stage in STAGES:
+            lo, hi = waypoint_joint_bounds(stage)
+            for p in self.points[stage]:
+                q = np.array(p["q_target_rad"])
+                np.testing.assert_array_equal(np.clip(np.rad2deg(q), lo, hi), np.rad2deg(q))
+                np.testing.assert_allclose(p["wrist_rpy_joint_deg"], np.rad2deg(q[4:]), atol=1e-12)
+                self.assertGreaterEqual(self.arm.limit_margin_deg(q), 16.5)
+                self.assertGreaterEqual(self.geo.clearance(q), 0.028)
+                visible = self.geo.camera_visibility(q, offset, cameras, markers)
+                np.testing.assert_array_equal(visible, np.ones((4, 4), dtype=bool))
+                self.assertEqual(visible.sum(axis=1).tolist(), p["visible_markers_per_camera"])
+                visible_rays += visible.sum()
+                quality = self.geo.camera_observation_quality(q, offset, cameras, markers)
+                normal = -self.arm.fk(q)[:3, 1]
+                self.assertGreaterEqual(normal[2], 0)
+                self.assertLessEqual(normal[1], -.15)
+                self.assertTrue(acceptable_observation(quality))
+                for metric, value in quality.items():
+                    np.testing.assert_allclose(p[metric], value, atol=1e-12)
+        self.assertEqual(visible_rays, 384)
 
     def test_calibration_geometry_and_orientation_excitation(self):
         points = self.points["calib"]
         p = np.array([x["target_position_m"] for x in points])
         q = np.array([x["q_target_rad"] for x in points])
         s = np.linalg.svd(p - p.mean(0), compute_uv=False)
-        self.assertLess(s[0] / s[-1], 2.5)
+        self.assertLessEqual(s[0] / s[-1], 2.2)
         self.assertTrue(np.all(np.ptp(p, axis=0) > [.18, .24, .21]))
-        self.assertTrue(np.all(np.rad2deg(np.ptp(q[:, 4:], axis=0)) > [60, 25, 55]))
+        self.assertTrue(np.all(np.rad2deg(np.ptp(q[:, 4:], axis=0)) > [40, 20, 35]))
 
     def test_whole_body_com_target_and_path_stability(self):
         from h2_control.standing import MAX_COM_SHIFT_M, WORKCELL_MIN_M, WORKCELL_MAX_M, StandingGeometry
@@ -232,20 +239,31 @@ class PlanningTests(unittest.TestCase):
             np.testing.assert_allclose(delta * 1000, row["com_shift_xy_mm"], atol=1e-12)
             self.assertLess(shift, MAX_COM_SHIFT_M)
             self.assertGreater(margin, .06)
+            self.assertLess(heavy.metrics(q)[2], MAX_COM_SHIFT_M)
             self.assertGreater(heavy.metrics(q)[3], .06)
-        start = self.points["initial_q_rad"]
-        for row in [*points[:3], points[0], *points[3:], points[-3]]:
-            path = plan_approach(start, row["q_target_rad"], self.cfg, self.arm)
-            for t in np.linspace(0, path.duration, 61):
-                _, _, shift, margin = heavy.metrics(path.sample(t)[0])
-                self.assertLess(shift, MAX_COM_SHIFT_M)
-                self.assertGreater(margin, .06)
-            start = row["q_target_rad"]
+        for stage in STAGES:
+            start = self.points["initial_q_rad"]
+            for row, _ in schedule(self.points[stage], stage, repeats=2):
+                path = plan_approach(start, row["q_target_rad"], self.cfg)
+                for t in np.linspace(0, path.duration, 31):
+                    _, _, shift, margin = heavy.metrics(path.sample(t)[0])
+                    self.assertLess(shift, MAX_COM_SHIFT_M)
+                    self.assertGreater(margin, .06)
+                start = row["q_target_rad"]
+        for p in self.points["paths"].values():
+            self.assertGreaterEqual(p["minimum_path_clearance_bound_mm"], 15)
+            self.assertGreaterEqual(p["minimum_path_limit_margin_bound_deg"], 15)
+            self.assertLessEqual(p["max_rebound_after_tcp_within_50mm_mm"], .001)
 
     def test_schedule_initial_and_counts(self):
-        s = schedule(self.points["rp"], "rp")
-        self.assertEqual(len(s), 61)
-        self.assertEqual(s[0][1], 0)
+        for stage, names in (("rp", "ABC"), ("ap", "DEF")):
+            points = self.points[stage]
+            visits = [(row["point_id"], trial) for row, trial in schedule(points, stage)]
+            self.assertEqual(visits, [(names[-1], 0)] + [(p, t) for t in range(1, 21) for p in names])
+            for i, (point, trial) in enumerate(visits[1:], 1):
+                self.assertEqual(visits[i - 1][0], names[names.index(point) - 1])
+            self.assertEqual(schedule(points, stage, 1), [(p, 1) for p in points])
+            self.assertEqual(schedule(points[:1], stage, 2), [(points[0], 1), (points[0], 2)])
         self.assertEqual(len(schedule(self.points["calib"], "calib")), 18)
 
     def test_obb_and_ray(self):
@@ -405,6 +423,7 @@ class HardwareSafetyTests(unittest.TestCase):
         b.client = Mock()
         b.client.DisableArmSDK.return_value = 0
         b.enabled = True
+        b.weight = 1.
         b.last_command = self.command()
         b._ramp = Mock(side_effect=OSError("DDS lost"))
         with self.assertRaises(OSError):
@@ -442,7 +461,7 @@ class HardwareSafetyTests(unittest.TestCase):
         b = RealBackend("test", self.model, self.cfg)
         b._publish = Mock()
         b.active = True
-        b.observe = Mock()
+        b.feedback = Mock(return_value=ArmFeedback(self.q, np.zeros(7), np.zeros(7)))
         with patch("h2_control.real.time.sleep"):
             b._ramp(self.command(), 0, 1)
         weights = [v.args[1] for v in b._publish.call_args_list]

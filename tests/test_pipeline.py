@@ -338,7 +338,7 @@ class PipelineTests(unittest.TestCase):
         with source.open() as src, gap.open("w") as dst:
             dst.write(next(src))
             for line in src:
-                if not (6.6 <= float(line.split(",")[0]) <= 7.2):
+                if not (1.1 <= float(line.split(",")[0]) <= 1.7):
                     dst.write(line)
         with self.assertRaises(ValueError):
             extract_visits(gap, self.data / "calib/events.csv")

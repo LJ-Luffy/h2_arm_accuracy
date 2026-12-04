@@ -11,8 +11,10 @@ import time
 import numpy as np
 import mujoco
 from h2_control.controller import PrecisionController, load_config
-from h2_control.experiment import STAGES, read_waypoints, schedule, planned_path
+from h2_accuracy.io_utils import sampling_window
+from h2_control.experiment import STAGES, read_waypoints, schedule
 from h2_control.model import ArmKinematics, ROOT
+from h2_control.trajectory import plan_approach
 from h2_sim.runtime import ArmSimulation, ArmSDKCommand, VISUAL_SCENE
 
 
@@ -51,6 +53,7 @@ class Playback:
         self.plant.reset(self.points['initial_q_rad'])
         self.trace=deque(maxlen=450);self.index=-1;self.tick=0;self.elapsed=0.;self.finished=False
         self.period=1/self.cfg['control_hz']
+        self.settle_s, self.window_s = sampling_window(self.cfg)
         self.control_ticks=round(self.period/self.plant.model.opt.timestep)
         if not np.isclose(self.control_ticks*self.plant.model.opt.timestep,self.period): raise ValueError('Invalid control period')
         self._next()
@@ -66,10 +69,11 @@ class Playback:
         self.goal=np.array(row['q_target_rad']);self.target=self.arm.fk(self.goal)[:3,3]
         start = (self.points['initial_q_rad'] if not self.index or stage != self.visits[self.index-1][0]
                  else self.visits[self.index-1][1]['q_target_rad'])
-        self.path=planned_path(start,self.goal,self.cfg,self.arm)
+        self.path=plan_approach(start,self.goal,self.cfg)
         dt=self.plant.model.opt.timestep
         self.move_ticks=int(np.ceil(self.path.duration/dt/self.control_ticks))*self.control_ticks
-        self.visit_tick=0;self.total_ticks=self.move_ticks+round(3.5/dt)+10
+        dwell_ticks = int(np.ceil((self.settle_s + self.window_s) / self.period - 1e-10)) * self.control_ticks
+        self.visit_tick=0;self.total_ticks=self.move_ticks+dwell_ticks
 
     def advance(self, duration):
         dt=self.plant.model.opt.timestep
