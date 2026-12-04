@@ -84,11 +84,11 @@ def recommendations(joints, visits, settle, load_fit):
         elif tracking > .01:
             advice.append(f"{name} 运动跟踪偏差超过 0.01 rad 且力矩有余量。可先降低规划速度，或小幅提高 kp 后复测。")
         if residual > max(.2, .03 * TAU_MAX[joint["joint"] - 1]) or integral > .3:
-            advice.append(f"{name} 保持时重力残差或积分补偿偏大。先核对 tau_est 符号、重力方向和称重；"
+            advice.append(f"{name} 保持时重力残差或积分补偿偏大。先核对 tau_est 符号、重力方向和称重。"
                           "若模型已匹配且静差仍持续，再小幅调整 ki 并检查振荡。")
     if load_fit and load_fit["explained_fraction"] > .6 and abs(load_fit["delta_mass_proxy_kg"]) > .03:
-        advice.append(f"跨姿态残差符合颈段质量变化的近似特征（拟合 Δm {load_fit['delta_mass_proxy_kg']:+.3f} kg）。"
-                      "先单独称量颈段，按实测值修正 measured_neck_mass_kg 后重建模型并复测。")
+        advice.append(f"跨姿态残差的等效质量拟合为 Δm {load_fit['delta_mass_proxy_kg']:+.3f} kg。"
+                      "摩擦、重力方向和安装误差也会影响拟合。按颈段独立称重的结果填写 measured_neck_mass_kg。")
     else:
         advice.append("若负载模型有偏差，先单独称量颈段、支架与线缆。measured_neck_mass_kg 只填实测颈段质量。")
     completed = [v for v in visits if v["window_frames"]]
@@ -104,10 +104,10 @@ def recommendations(joints, visits, settle, load_fit):
             and (j["max_overshoot_rad"] or 0.) <= .002 and (j["steady_peak_to_peak_rad"] or 0.) <= .002
         ) for j in joints
     ):
-        advice.append("动作和保持均有力矩余量。现场确认夹具、站姿和线缆后，可将 --gain-scale 提高 0.05，"
-                      "先用 --points 复测少量代表点，再逐阶段验证。")
+        advice.append("动作和保持均有力矩余量。调参时核对 real_run.json 中实际 kp、kd、ki 和规划速度，"
+                      "用 --points 在同一速度下复测少量代表点。")
     else:
-        advice.append("复测同一阶段，确认跟踪、过冲及力矩余量后再提高 --gain-scale。")
+        advice.append("复测同一阶段，确认跟踪、过冲及力矩余量后再调整增益或规划速度。")
     return advice
 
 
@@ -115,26 +115,43 @@ def analyze(directory):
     """Write tuning reports from saved telemetry, including partial runs."""
     folder = Path(directory)
     metadata = folder / "real_run.json"
-    info = json.loads(metadata.read_text(encoding="utf-8")) if metadata.is_file() else None
+    info = json.loads(metadata.read_text(encoding="utf-8")) if metadata.is_file() else {}
+    if not isinstance(info, dict):
+        raise ValueError("real_run.json 须为对象")
     if info and info.get("arm_model_sha256") not in (None, sha256(MODEL.read_bytes()).hexdigest()):
         raise ValueError("当前 URDF 与采集时的重力模型不同，请使用采集时的模型分析")
-    settle, window = sampling_window(info)
+    settle, window = sampling_window(info or None)
     labels, phases, stamps, data = load_telemetry(folder / "telemetry.csv")
     events = folder / "events.csv"
     event_times = {}
     if events.is_file():
         with events.open(encoding="utf-8-sig") as stream:
-            has_events = any(line.strip() for line in list(stream)[1:])
+            next(stream, None)
+            has_events = any(line.strip() for line in stream)
         if has_events:
             event_times = {(e.stage, e.point_id, e.trial): e.time for e in read_events(events)}
     arm = ArmKinematics()
-    considered = np.isin(phases, ["move", "hold", "settle", "window", "confirm"])
+    hold_phases = ("hold", "settle", "window")
+    considered = np.isin(phases, ("move", *hold_phases))
     considered &= np.array([label[0] not in {"session", "transfer", "return"} for label in labels])
     moving_all = considered & (phases == "move")
     motion_tracking = np.max(abs(data["q_des"][moving_all] - data["q"][moving_all]), axis=0).tolist() if moving_all.any() else [None] * 7
     motion_peak = (100 * np.max(abs(data["tau_est"][moving_all]), axis=0) / TAU_MAX).tolist() if moving_all.any() else [None] * 7
+    velocity_rms = (np.sqrt(np.mean((data["dq"][moving_all] - data["dq_des"][moving_all])**2, axis=0))
+                    .tolist()) if moving_all.any() else [None] * 7
     peak = 100 * np.max(abs(data["tau_est"]), axis=0) / TAU_MAX
-    period = float(np.median(np.diff(stamps))) if stamps.size > 1 else .01
+    intervals = np.diff(stamps)
+    target_hz = info.get("control_hz", 100.)
+    if not isinstance(target_hz, (int, float)) or isinstance(target_hz, bool) or not np.isfinite(target_hz) or target_hz <= 0:
+        raise ValueError("real_run.json 中的 control_hz 须为有限正数")
+    target_period = 1. / target_hz
+    median = float(np.median(intervals)) if intervals.size else None
+    period = target_period if "control_hz" in info or median is None else median
+    timing = dict(target_hz=target_hz, frames=int(stamps.size),
+                  median_interval_ms=median * 1000 if median is not None else None,
+                  p95_interval_ms=float(np.percentile(intervals, 95) * 1000) if intervals.size else None,
+                  max_interval_ms=float(intervals.max() * 1000) if intervals.size else None,
+                  intervals_over_1_5_periods=int(np.count_nonzero(intervals > 1.5 * target_period)))
     visits = []
     gravity_means, integral_means, static_refs = [], [], []
     for label, group in groupby(range(len(labels)), key=labels.__getitem__):
@@ -143,7 +160,7 @@ def analyze(directory):
         if not len(ix):
             continue
         moving = ix[phases[ix] == "move"]
-        holding = ix[np.isin(phases[ix], ["hold", "settle", "window"])]
+        holding = ix[np.isin(phases[ix], hold_phases)]
         row = dict(stage=label[0], point_id=label[1], trial=label[2], has_motion=bool(moving.size),
                    window_frames=0, settling_s=[None] * 7, tcp_settling_s=None,
                    overshoot_rad=[None] * 7, steady_peak_to_peak_rad=[None] * 7,
@@ -161,9 +178,13 @@ def analyze(directory):
         row["tcp_settling_s"] = settling_time(t, tcp_error, TCP_BAND_MM)
         if moving.size:
             direction = np.sign(goal - data["q_des"][moving[0]])
-            overshoot = np.max((data["q"][ix[phases[ix] != "confirm"]] - goal) * direction, axis=0)
+            overshoot = np.max((data["q"][ix] - goal) * direction, axis=0)
             row["overshoot_rad"] = np.maximum(overshoot, 0.).tolist()
-        in_window = (t >= settle - 1e-6) & (t < settle + window - 1e-6)
+        # Current logs mark the window before rounding timestamps to Unix seconds.
+        # Falls back to the historical arrival-relative window for older logs.
+        in_window = phases[holding] == "window"
+        if not in_window.any():
+            in_window = (t >= settle - 1e-8) & (t < settle + window - 1e-8)
         if in_window.sum() < max(2, .9 * window / period):
             continue
         if np.diff(np.r_[settle, t[in_window], settle + window]).max() > max(2.1 * period, .1 * window):
@@ -194,6 +215,7 @@ def analyze(directory):
     joints = [
         dict(joint=i + 1, peak_torque_percent=float(peak[i]), max_motion_tracking_rad=motion_tracking[i],
              motion_peak_torque_percent=motion_peak[i],
+             motion_velocity_error_rms_rad_s=velocity_rms[i],
              static_tau_est_minus_g_nm=static_stat(gravity_means, np.mean, i),
              static_tau_ff_minus_g_nm=static_stat(integral_means, np.mean, i),
              max_abs_static_tau_est_minus_g_nm=static_stat(gravity_means, lambda x: np.max(abs(x)), i),
@@ -205,8 +227,11 @@ def analyze(directory):
     ]
     fit = fit_neck_load(arm, static_refs, np.asarray(gravity_means)) if static_refs else None
     advice = recommendations(joints, visits, settle, fit)
+    if timing["intervals_over_1_5_periods"]:
+        advice.insert(0, f"遥测中有 {timing['intervals_over_1_5_periods']} 个间隔超过目标周期的 1.5 倍。"
+                         "先排查控制线程耗时、系统负载和通信，再调整增益。")
     result = dict(settle_s=settle, window_s=window, joint_error_band_rad=JOINT_BAND_RAD, tcp_error_band_mm=TCP_BAND_MM,
-                  joints=joints, visits=visits, neck_load_fit=fit, recommendations=advice)
+                  timing=timing, joints=joints, visits=visits, neck_load_fit=fit, recommendations=advice)
     (folder / SUMMARY_FILENAME).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
                                            encoding="utf-8")
     (folder / REPORT_FILENAME).write_text(format_report(result), encoding="utf-8")
@@ -218,16 +243,25 @@ def format_report(result):
         return "—" if x is None else f"{x:.{digits}f}"
 
     settle, window = result["settle_s"], result["window_s"]
+    timing = result["timing"]
     lines = ["# H2 实机遥测诊断", "",
              f"稳态窗为到位后 [{settle:g}, {settle + window:g}) s。关节收敛误差带为 ±{JOINT_BAND_RAD:g} rad，"
-             f"TCP 收敛误差带为 {TCP_BAND_MM:g} mm。TCP 由关节反馈和 URDF 计算。", "",
-             "| 轴 | 实测−重力 N·m | 前馈−重力 N·m | 最大运动误差 rad | 运动力矩 % | 整段力矩 % |"
+             f"TCP 收敛误差带为 {TCP_BAND_MM:g} mm。TCP 由关节反馈和 URDF 计算，属于模型内的跟踪误差。", "",
+             "TCP 平均误差是逐帧距离的均值 mean(‖FK(q_meas) − FK(q_target)‖)。"
+             "OptiTrack 的 AP/RP 由同步动捕数据测得。", "",
+             f"遥测目标为 {timing['target_hz']:g} Hz，间隔中位数 / P95 / 最大值为 "
+             f"{val(timing['median_interval_ms'])} / {val(timing['p95_interval_ms'])} / "
+             f"{val(timing['max_interval_ms'])} ms。"
+             f"超过 1.5 个周期的间隔 {timing['intervals_over_1_5_periods']} 个。", "",
+             "速度偏差 RMS 为运动段 sqrt(mean((dq_meas − dq_des)²))，包含速度测量噪声。"
+             "在同一路径、速度与采样率下，结合时序和现场观察判断运动波动。", "",
+             "| 轴 | 实测−重力 N·m | 前馈−重力 N·m | 最大运动误差 rad | 速度偏差 RMS rad/s | 运动力矩 % | 整段力矩 % |"
              " 超调 rad | 最慢收敛 s | 未收敛次数 | 稳态峰峰值 rad |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for j in result["joints"]:
         fields = [val(j[k], n) for k, n in (
             ("static_tau_est_minus_g_nm", 3), ("static_tau_ff_minus_g_nm", 3),
-            ("max_motion_tracking_rad", 5), ("motion_peak_torque_percent", 1),
+            ("max_motion_tracking_rad", 5), ("motion_velocity_error_rms_rad_s", 5), ("motion_peak_torque_percent", 1),
             ("peak_torque_percent", 1), ("max_overshoot_rad", 5), ("max_settling_s", 3),
             ("unsettled_visits", 0), ("steady_peak_to_peak_rad", 5),
         )]

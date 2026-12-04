@@ -28,7 +28,7 @@ from h2_control.model import ArmKinematics
 from h2_control.real import HELD_JOINTS, ArmFeedback, RealBackend, held_joint_names
 from h2_control.real_session import (
     Confirmation, ImmediateRelease, Leg, RealLoop, StopRequest, checked_path,
-    execute_real, plan_return, real_geometry, stopping_path,
+    execute_real, new_run_directory, plan_return, real_geometry, stopping_path,
 )
 from h2_control.trajectory import plan_approach
 
@@ -84,6 +84,7 @@ class MockUnitree:
         self.on_state(SimpleNamespace(tick=self.tick, motor_state=motors))
 
     def write(self, command):
+        self.last_motor_cmd = command.motor_cmd
         packet = SimpleNamespace(
             t=self.clock, weight=command.motor_cmd[31].q,
             q=np.array([m.q for m in command.motor_cmd[22:29]]),
@@ -146,16 +147,23 @@ class RealExperimentTests(unittest.TestCase):
         self.output = io.StringIO()
         self.stack.enter_context(redirect_stdout(self.output))
 
-    def config(self, confirm=False):
+    def config(self, confirm=False, *, wait_start=False):
         return SimpleNamespace(out=self.folder, controller="adaptive_precision", interface="eth0",
-                               estop_file=self.folder / "stop", gain_scale=.5, confirm=confirm)
+                               estop_file=self.folder / "stop", gain_scale=.5, confirm=confirm,
+                               no_wait_start=not wait_start)
 
     def run_small_experiment(self, args, count=1):
         def make_legs(q, geo, heavy, cfg, margin):
-            targets = [q + np.eye(7)[3] * .08, q + np.eye(7)[3] * .11]
-            starts = [q, targets[0]]
-            return [Leg("rp", "AB"[i], 1, plan_approach(starts[i], targets[i], cfg), 2.)
+            start = q if args.no_wait_start else self.initial
+            dwell = sum(sampling_window(cfg))
+            targets = [start + np.eye(7)[3] * .08, start + np.eye(7)[3] * .11]
+            starts = [start, targets[0]]
+            legs = [Leg("rp", "AB"[i], 1, plan_approach(starts[i], targets[i], cfg), dwell)
                     for i in range(count)]
+            if not args.no_wait_start:
+                transfer = plan_approach(q, start, cfg)
+                legs.insert(0, Leg("transfer", "initial", 0, transfer, 1.))
+            return legs
         return execute_real(args, self.arm, self.cfg, self.initial, make_legs)
 
     def assert_released(self, fake, at_home=True):
@@ -170,28 +178,33 @@ class RealExperimentTests(unittest.TestCase):
     def test_startup_checks_skip_diagnostics_when_no_telemetry_was_recorded(self):
         for failure, expected in (("fsm", "Unsupported/unreadable H2 FSM"),
                                   ("moving", "Upper body must be stationary"),
-                                  ("torque", "Measured torque limit")):
+                                  ("torque", "Measured torque limit"),
+                                  ("enable", "EnableArmSDK failed")):
             with self.subTest(failure=failure), ExitStack() as sub:
                 fake = MockUnitree(self.initial)
                 if failure == "fsm":
                     fake.client.GetFsmId.return_value = (0, 10)
                 elif failure == "moving":
                     fake.dq[3] = .08
-                else:
+                elif failure == "torque":
                     fake.torque[-1] = 10.
+                else:
+                    fake.client.EnableArmSDK.return_value = 7
                 fake.install(sub)
                 analyze = sub.enter_context(patch.object(diagnostics, "analyze"))
                 args = self.config()
                 args.out = self.folder / failure
                 with self.assertRaisesRegex(RuntimeError, expected):
                     self.run_small_experiment(args)
-                fake.client.EnableArmSDK.assert_not_called()
-                fake.client.DisableArmSDK.assert_not_called()
+                if failure == "enable":
+                    fake.client.EnableArmSDK.assert_called_once_with()
+                    fake.client.DisableArmSDK.assert_called_once_with()
+                else:
+                    fake.client.EnableArmSDK.assert_not_called()
+                    fake.client.DisableArmSDK.assert_not_called()
                 self.assertFalse(fake.packets)
-                self.assertEqual(csv_rows(args.out / "telemetry.csv"), [])
+                self.assertFalse(args.out.exists())
                 analyze.assert_not_called()
-                self.assertFalse((args.out / diagnostics.REPORT_FILENAME).exists())
-                self.assertFalse((args.out / diagnostics.SUMMARY_FILENAME).exists())
 
     def test_takeover_holds_left_arm_and_head_with_latest_measured_torque(self):
         fake = MockUnitree(MEASURED_HOME, held=MEASURED_HELD)
@@ -254,16 +267,17 @@ class RealExperimentTests(unittest.TestCase):
                 fake = MockUnitree(MEASURED_HOME, held=MEASURED_HELD)
                 fake.install(sub)
                 out = self.folder / ("rp" if stages == ("rp",) else "all")
+                confirm = sub.enter_context(patch("h2_control.real_session.Confirmation"))
+                poller = confirm.return_value.__enter__.return_value
+                poller.poll.return_value = ""
                 if stages == ("rp",):
-                    confirm = sub.enter_context(patch("h2_control.real_session.Confirmation"))
-                    poller = confirm.return_value.__enter__.return_value
-                    poller.poll.return_value = ""
                     cli = ROOT / "scripts" / "check_real_rp.py"
                     sub.enter_context(patch.object(sys, "argv", [str(cli), "--confirm", "--out", str(out)]))
                     runpy.run_path(str(cli), run_name="__main__")
-                    self.assertEqual(poller.begin.call_count, 2)
+                    self.assertEqual(poller.begin.call_count, 4)
                 else:
                     run_experiment.main(["--mode", "real", "--stage", "all", "--repeats", "1", "--out", str(out)])
+                    poller.begin.assert_called_once_with()
 
                 rows = csv_rows(out / "fk_errors.csv")
                 self.assertEqual([(row["stage"], row["point_id"]) for row in rows],
@@ -350,6 +364,95 @@ class RealExperimentTests(unittest.TestCase):
         lines = [line for line in self.output.getvalue().splitlines() if "调参" in line]
         self.assertEqual(lines, [f"调参报告已保存至 {self.folder / diagnostics.REPORT_FILENAME}"])
 
+    def test_start_wait_holds_at_100hz_then_runs_three_second_dwells_and_ramps_gains(self):
+        fake = MockUnitree(self.initial - np.eye(7)[3] * .06)
+        fake.install(self.stack)
+        ramp = []
+        ramp_frames = round(self.cfg["weight_ramp_s"] * self.cfg["control_hz"]) + 1
+
+        def capture_gains(packet):
+            if len(ramp) <= ramp_frames:
+                motors = fake.last_motor_cmd
+                ramp.append((packet.weight, motors[22].kp, motors[22].kd, motors[15].kp, motors[15].kd))
+
+        fake.on_packet = capture_gains
+        with patch("h2_control.real_session.Confirmation") as confirmation:
+            poller = confirmation.return_value.__enter__.return_value
+            poller.poll.side_effect = [None] * 125 + [""]
+            rows = self.run_small_experiment(self.config(wait_start=True), count=2)
+        poller.begin.assert_called_once_with()
+        self.assertEqual([r['point_id'] for r in rows], ['A', 'B'])
+        logs = csv_rows(self.folder / 'telemetry.csv')
+        waiting = [r for r in logs if r["phase"] == "wait_start"]
+        self.assertEqual(len(waiting), 126)
+        self.assertEqual({(r["stage"], r["point_id"], r["trial"]) for r in waiting}, {("transfer", "initial", "0")})
+        times = np.array([float(r["time_s"]) for r in waiting])
+        np.testing.assert_allclose(np.diff(times), .01, atol=1e-6)
+        np.testing.assert_allclose([[float(r[f"q_des{i}"]) for i in range(1, 8)] for r in waiting],
+                                   np.broadcast_to(self.initial, (len(waiting), 7)))
+        np.testing.assert_array_equal([[float(r[f"dq_des{i}"]) for i in range(1, 8)] for r in waiting],
+                                      np.zeros((len(waiting), 7)))
+        first_a = next(r for r in logs if r["stage"] == "rp")
+        first_b = next(r for r in logs if r["stage"] == "rp" and r["point_id"] == "B")
+        initial_hold = next(r for r in logs if r["stage"] == "transfer" and r["phase"] == "hold")
+        self.assertAlmostEqual(times[0] - float(initial_hold["time_s"]), 1., places=5)
+        self.assertAlmostEqual(float(first_a["time_s"]) - times[-1], .01, places=5)
+        self.assertAlmostEqual(float(first_b["time_s"]) - rows[0]["time_s"], 3., places=5)
+        windows = [r for r in logs if r["stage"] == "rp" and r["point_id"] == "A" and r["phase"] == "window"]
+        self.assertEqual(len(windows), 100)
+        self.assertAlmostEqual(float(windows[0]["time_s"]) - rows[0]["time_s"], 2., places=5)
+        self.assertNotIn('confirm', {row['phase'] for row in logs})
+        info = json.loads((self.folder / 'real_run.json').read_text())
+        np.testing.assert_allclose(info['kp'], np.array(self.cfg['kp']) * self.cfg.get('real_position_scale', .5))
+        np.testing.assert_allclose(info['kd'], np.array(self.cfg['kd']) * self.cfg.get('real_damping_scale', .5))
+        np.testing.assert_allclose(info['ki'], np.array(self.cfg['ki']) * .5 * self.cfg['real_integral_gain_scale'])
+        self.assertTrue(info['integral_during_motion'])
+        blend = np.array(ramp)
+        self.assertEqual(blend[ramp_frames - 1, 0], 1.)
+        right_start = np.array([self.cfg["kp"][0], self.cfg["kd"][0]]) * .5
+        right_end = np.array([info["kp"][0], info["kd"][0]])
+        np.testing.assert_allclose(blend[:, 1:3], right_start + blend[:, :1] * (right_end - right_start))
+        np.testing.assert_allclose(blend[:, 3:], np.broadcast_to(right_start, (len(blend), 2)))
+        diagnostic = json.loads((self.folder / diagnostics.SUMMARY_FILENAME).read_text())
+        self.assertEqual([(v["point_id"], v["window_frames"]) for v in diagnostic["visits"]], [("A", 100), ("B", 100)])
+        self.assert_released(fake)
+
+    def test_run_directories_preserve_old_logs_and_same_second_runs(self):
+        base = self.folder / 'rp'
+        base.mkdir()
+        original = base / 'telemetry.csv'
+        original.write_text('previous measurement\n')
+        with patch('h2_control.real_session.datetime') as date:
+            date.now.return_value.strftime.return_value = '20261204_210000'
+            first = new_run_directory(base)
+            second = new_run_directory(base)
+        self.assertEqual(original.read_text(), 'previous measurement\n')
+        self.assertEqual(first.name, 'rp_20261204_210000')
+        self.assertEqual(second.name, 'rp_20261204_210000_02')
+        self.assertTrue((first / 'real_run.json').is_file())
+        self.assertTrue((second / 'real_run.json').is_file())
+
+    def test_preflight_and_empty_failed_retry_leave_previous_logs_intact(self):
+        fake = MockUnitree(self.initial)
+        fake.install(self.stack)
+        args = self.config()
+        args.out = self.folder / "rp"
+        args.out.mkdir()
+        old = args.out / "telemetry.csv"
+        old.write_text("previous measurement\n")
+
+        def reject(*_):
+            raise ValueError("blocked path")
+
+        with self.assertRaisesRegex(ValueError, "blocked path"):
+            execute_real(args, self.arm, self.cfg, self.initial, reject)
+        fake.client.EnableArmSDK.assert_not_called()
+        fake.client.EnableArmSDK.return_value = 7
+        with self.assertRaisesRegex(RuntimeError, "EnableArmSDK failed"):
+            self.run_small_experiment(args)
+        self.assertEqual(list(self.folder.iterdir()), [args.out])
+        self.assertEqual(old.read_text(), "previous measurement\n")
+
     def test_single_ctrl_c_in_motion_brakes_then_returns(self):
         fake = MockUnitree(self.initial)
         fake.install(self.stack)
@@ -405,18 +508,74 @@ class RealExperimentTests(unittest.TestCase):
         p = Mock()
         p.__enter__ = Mock(return_value=p)
         p.__exit__ = Mock(return_value=False)
-        p.poll.side_effect = [None] * 125 + ["q"]
+        p.poll.side_effect = [None] * 3 + [""] + [None] * 125 + ["q"]
         self.stack.enter_context(patch("h2_control.real_session.Confirmation", return_value=p))
-        rows = self.run_small_experiment(self.config(confirm=True), count=2)
+        rows = self.run_small_experiment(self.config(confirm=True, wait_start=True), count=2)
         self.assertEqual([r["point_id"] for r in rows], ["A"])
-        p.begin.assert_called_once_with()
+        self.assertEqual(p.begin.call_count, 2)
         logs = csv_rows(self.folder / "telemetry.csv")
+        self.assertEqual(sum(r["phase"] == "wait_start" for r in logs), 4)
         held = [r for r in logs if r["phase"] == "confirm"]
         self.assertEqual(len(held), 126)
         np.testing.assert_allclose(np.diff([float(r["time_s"]) for r in held]), .01, atol=1e-6)
         self.assertEqual({r["q_des4"] for r in held}, {str(self.initial[3] + .08)})
         self.assertEqual({r["dq_des4"] for r in held}, {"0.0"})
         self.assert_released(fake)
+
+    def test_start_wait_stops_without_visiting_targets(self):
+        signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        previous_handlers = [signal.getsignal(s) for s in signals]
+        for action in ("q", "eof", "hangup", "interrupt", "second_interrupt", "estop"):
+            with self.subTest(action=action), ExitStack() as sub:
+                fake = MockUnitree(self.initial - np.eye(7)[3] * .06)
+                fake.install(sub)
+                read_fd, write_fd = os.pipe()
+                reader = sub.enter_context(os.fdopen(read_fd, "rb", buffering=0))
+                sender = sub.enter_context(os.fdopen(write_fd, "wb", buffering=0))
+                sub.enter_context(patch.object(sys, "stdin", reader))
+                output = sub.enter_context(redirect_stdout(io.StringIO()))
+                args = self.config(wait_start=True)
+                args.out = self.folder / action
+                args.estop_file = self.folder / f"stop_{action}"
+                triggered = []
+
+                def interrupt_at_prompt(_packet):
+                    if triggered or "已到达起始位 initial_q。" not in output.getvalue():
+                        return
+                    triggered.append(True)
+                    self.assertFalse(os.get_blocking(read_fd))
+                    if action == "q":
+                        sender.write(b"q\n")
+                    elif action in ("eof", "hangup"):
+                        sender.close()
+                        if action == "hangup":
+                            signal.raise_signal(signal.SIGHUP)
+                    elif action == "estop":
+                        args.estop_file.touch()
+                    else:
+                        signal.raise_signal(signal.SIGINT)
+                        if action == "second_interrupt":
+                            signal.raise_signal(signal.SIGINT)
+
+                fake.on_packet = interrupt_at_prompt
+                immediate = action in ("second_interrupt", "estop")
+                if immediate:
+                    with self.assertRaisesRegex(RuntimeError, "原地释放|External stop requested"):
+                        self.run_small_experiment(args)
+                    self.assert_released(fake, at_home=False)
+                    np.testing.assert_allclose(fake.packets[-1].q, self.initial, atol=1e-12)
+                else:
+                    self.assertEqual(self.run_small_experiment(args), [])
+                    self.assert_released(fake)
+                self.assertEqual(triggered, [True])
+                self.assertTrue(os.get_blocking(read_fd))
+                self.assertEqual([signal.getsignal(s) for s in signals], previous_handlers)
+                self.assertEqual(csv_rows(args.out / "events.csv"), [])
+                self.assertEqual(csv_rows(args.out / "fk_errors.csv"), [])
+                logs = csv_rows(args.out / "telemetry.csv")
+                self.assertTrue(any(r["phase"] == "wait_start" for r in logs))
+                self.assertFalse(any(r["stage"] in STAGES for r in logs))
+                self.assertEqual(any(r["stage"] == "return" and r["point_id"] == "home" for r in logs), not immediate)
 
     def test_confirmation_polls_partial_input_without_blocking(self):
         read, write = os.pipe()
@@ -522,14 +681,15 @@ class RealExperimentTests(unittest.TestCase):
                 self.assertEqual([r["point_id"] for r in data[stage]], points)
                 self.assertEqual((args.interface, args.gain_scale, args.out, stages, repeats),
                                  ("eth0", .5, ROOT / "data/real_check" / stage, (stage,), 1))
-                self.assertEqual(sampling_window(cfg), (1., 1.))
+                self.assertEqual(sampling_window(cfg), (2., 1.))
+                self.assertFalse(args.no_wait_start)
                 run.reset_mock()
-                sys.argv += ["--points", points[0], "--dry-run", "--confirm", "--dwell-s", "2.5"]
+                sys.argv += ["--points", points[0], "--dry-run", "--confirm", "--dwell-s", "5.0"]
                 runpy.run_path(str(cli), run_name="__main__")
                 run.assert_not_called()
                 preflight_data = offline.call_args.args[0]
                 self.assertEqual([r["point_id"] for r in preflight_data[stage]], points[:1])
-                self.assertEqual(sampling_window(offline.call_args.args[1]), (1.5, 1.))
+                self.assertEqual(sampling_window(offline.call_args.args[1]), (4., 1.))
         with patch.object(run_experiment, "preflight", return_value={"unique_paths": 2}), patch.object(run_experiment, "run_real") as run:
             run_experiment.main(["--mode", "real", "--stage", "demo", "--repeats", "1",
                                  "--points", "D", "A", "--confirm", "--out", str(self.folder)])
@@ -545,14 +705,24 @@ class RealExperimentTests(unittest.TestCase):
         with dst.open("w", newline="") as stream:
             writer = csv.writer(stream)
             writer.writerow(diagnostics.TELEMETRY_COLUMNS.split(","))
-            for i in range(260):
+            for i in range(-1, 364):
                 t = i / 100
+                if i in (-1, 360, 361, 362, 363):
+                    stage, point, trial, phase = {
+                        -1: ("transfer", "initial", 0, "wait_start"), 360: ("calib", "K01", 1, "confirm"),
+                        361: ("return", "brake", 0, "brake"), 362: ("return", "home", 1, "move"),
+                        363: ("session", "-", 0, "ramp_out"),
+                    }[i]
+                    writer.writerow([t, stage, point, trial, phase, *self.initial, *np.ones(7),
+                                     *target, *np.zeros(7), *np.zeros(7), *np.ones(7)])
+                    continue
                 moving = i < 60
                 q_des = self.initial + (target - self.initial) * min(i / 60, 1.)
                 q = q_des - (delta if not moving else delta * 50)
                 g = self.arm.gravity(q)
                 writer.writerow([t, "calib", "K01", 1, "move" if moving else "hold",
-                                 *q, *np.zeros(7), *q_des, *np.zeros(7), *(g + .2), *(g + .6)])
+                                 *q, *(np.eye(7)[3] * .03 if moving else np.zeros(7)),
+                                 *q_des, *np.zeros(7), *(g + .2), *(g + .6)])
         (self.folder / "events.csv").write_text("time_s,stage,point_id,trial,event\n0.6,calib,K01,1,arrived\n")
         result = diagnostics.analyze(self.folder)
         self.assertEqual(result, json.loads((self.folder / diagnostics.SUMMARY_FILENAME).read_text()))
@@ -560,8 +730,10 @@ class RealExperimentTests(unittest.TestCase):
         self.assertAlmostEqual(axis["static_tau_est_minus_g_nm"], .6)
         self.assertAlmostEqual(axis["static_tau_ff_minus_g_nm"], .2)
         self.assertAlmostEqual(axis["max_motion_tracking_rad"], .01)
+        self.assertAlmostEqual(axis["motion_velocity_error_rms_rad_s"], .03)
         visit, = result["visits"]
         self.assertEqual(visit["window_frames"], 100)
+        self.assertEqual((result["settle_s"], result["window_s"]), (2., 1.))
         self.assertAlmostEqual(visit["steady_tcp_mean_mm"], np.linalg.norm(
             self.arm.fk(target - delta)[:3, 3] - self.arm.fk(target)[:3, 3]) * 1000)
         self.assertIn("调参建议", (self.folder / diagnostics.REPORT_FILENAME).read_text())
@@ -579,6 +751,27 @@ class RealExperimentTests(unittest.TestCase):
         self.assertEqual(visit["window_frames"], 0)
         self.assertIsNone(visit["tcp_settling_s"])
         self.assertAlmostEqual(result["joints"][-1]["peak_torque_percent"], 10.)
+        self.assertIsNone(result["joints"][-1]["motion_velocity_error_rms_rad_s"])
+
+    def test_diagnostic_window_keeps_frame_just_before_end(self):
+        origin = 1_796_388_000.
+        zeros = np.zeros(7)
+        with (self.folder / 'telemetry.csv').open('w', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(diagnostics.TELEMETRY_COLUMNS.split(','))
+            for i in range(101):
+                stamp = origin + 1. + i / 100 if i < 100 else origin + 2. - 2e-7
+                q = self.initial + np.eye(7)[3] * (.001 if i < 100 else .002)
+                writer.writerow([stamp, 'rp', 'A', 1, 'hold',
+                                 *q, *zeros, *self.initial, *zeros, *zeros, *zeros])
+        (self.folder / 'events.csv').write_text(
+            f'time_s,stage,point_id,trial,event\n{origin},rp,A,1,arrived\n')
+        (self.folder / "real_run.json").write_text('{"settle_s": 1.0, "window_s": 1.0, "control_hz": 100}\n')
+        visit, = diagnostics.analyze(self.folder)['visits']
+        self.assertEqual(visit['window_frames'], 101)
+        distances = [np.linalg.norm(self.arm.fk(self.initial + np.eye(7)[3] * e)[:3, 3]
+                                   - self.arm.fk(self.initial)[:3, 3]) * 1000 for e in (.001, .002)]
+        self.assertAlmostEqual(visit['steady_tcp_mean_mm'], (100 * distances[0] + distances[1]) / 101)
 
 
 if __name__ == "__main__":

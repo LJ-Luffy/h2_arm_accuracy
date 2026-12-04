@@ -11,7 +11,7 @@ import threading
 import time
 import numpy as np
 from .model import TAU_MAX, vector
-from .controller import Command, DEFAULT_REAL_GAIN_SCALE
+from .controller import Command, DEFAULT_REAL_GAIN_SCALE, torque_budget, validate_gain_scale
 
 
 class CommandGuard:
@@ -20,8 +20,9 @@ class CommandGuard:
         self.c = config
         self.previous = None
         self.margin_deg = config["soft_margin_deg"]
+        self.torque_limit = torque_budget(config["torque_fraction"]) + 1e-9
 
-    def check(self, command, q):
+    def check(self, command, q, dq=None):
         q = vector(q)
         a = [vector(v) for v in command.as_tuple()]
         qd, vd, kp, kd, ff = a
@@ -44,8 +45,10 @@ class CommandGuard:
             raise RuntimeError("Gain limit")
         if np.any(abs(vd) > np.asarray(c["velocity"]) + 1e-9):
             raise RuntimeError("Velocity limit")
-        if np.any(abs(ff) > TAU_MAX * c["torque_fraction"] + 1e-9):
+        if np.any(abs(ff) > self.torque_limit):
             raise RuntimeError("Feedforward torque limit")
+        if dq is not None and np.any(abs(kp * (qd - q) + kd * (vd - vector(dq)) + ff) > self.torque_limit):
+            raise RuntimeError("Estimated total torque limit")
         if max(abs(qd - q)) > c["max_tracking_error_rad"]:
             raise RuntimeError("Tracking error")
         if (
@@ -156,11 +159,13 @@ class LowStateReader:
 
 
 class RealBackend(LowStateReader):
-    def __init__(self, interface, model, config, prepare=None, ramp_log=None, stop_count=lambda: 0):
+    def __init__(self, interface, model, config, prepare=None, ramp_log=None, stop_count=lambda: 0, *,
+                 running_gains=None):
         super().__init__(interface, model, config)
         self.prepare = prepare
         self.ramp_log = ramp_log
         self.stop_count = stop_count
+        self.running_gains = running_gains
         self.guard = CommandGuard(model, config)
         self.hold = None
         self.hold_tau = dict.fromkeys(HELD_JOINTS, 0.)
@@ -225,12 +230,15 @@ class RealBackend(LowStateReader):
         self.hold = dict(zip(HELD_JOINTS, held_now.values()))
         self.hold_tau = hold_tau
         self.guard.previous = current.q.copy()
-        scale = float(self.config.get("startup_gain_scale", DEFAULT_REAL_GAIN_SCALE))
-        if not 0 < scale <= 1:
-            raise ValueError("Unsafe startup gain scale")
+        scale = validate_gain_scale(self.config.get("startup_gain_scale", DEFAULT_REAL_GAIN_SCALE),
+                                    "startup_gain_scale")
         initial = Command(current.q, np.zeros(7), np.asarray(self.config["kp"]) * scale,
                           np.asarray(self.config["kd"]) * scale, self.model.gravity(current.q))
-        self.guard.check(initial, feedback.q)
+        self.guard.check(initial, feedback.q, feedback.dq)
+        end_gains = None
+        if self.running_gains is not None:
+            kp, kd = end_gains = tuple(map(vector, self.running_gains))
+            self.guard.check(Command(initial.q, initial.dq, kp, kd, initial.tau), feedback.q, feedback.dq)
         for i, kp, kd in zip(LEFT_ARM, initial.kp, initial.kd):
             self.hold_gains[i] = float(kp), float(kd)
         check_estop(self.config)
@@ -246,7 +254,7 @@ class RealBackend(LowStateReader):
         self.last_write = time.monotonic()
         self.thread = threading.Thread(target=self._watchdog, daemon=True)
         self.thread.start()
-        self._ramp(initial, 0., 1.)
+        self._ramp(initial, 0., 1., end_gains=end_gains)
         return self
 
     def feedback(self, state=None):
@@ -304,11 +312,11 @@ class RealBackend(LowStateReader):
             if not self.active:
                 raise RuntimeError("Arm SDK not active")
             check_estop(self.config)
-            q = self.observe()[0] if feedback is None else feedback.q
-            self.guard.check(command, q)
+            q, dq = self.observe() if feedback is None else (feedback.q, feedback.dq)
+            self.guard.check(command, q, dq)
             self._publish(command, 1.)
 
-    def _ramp(self, command, start, end, *, quick=False):
+    def _ramp(self, command, start, end, *, quick=False, end_gains=None):
         period = 1 / self.config["control_hz"]
         count = max(1, round((.15 if quick else self.config["weight_ramp_s"]) / period))
         began = time.monotonic()
@@ -331,13 +339,18 @@ class RealBackend(LowStateReader):
                     if taking_over:
                         raise
                     return
-                if taking_over:
-                    self.guard.check(command, feedback.q)
                 t = i / count
                 s = t**3 * (10 + t * (-15 + 6 * t))
-                self._publish(command, start + (end - start) * s)
+                applied = command
+                if end_gains is not None:
+                    kp, kd = end_gains
+                    applied = Command(command.q, command.dq, (1 - s) * command.kp + s * kp,
+                                      (1 - s) * command.kd + s * kd, command.tau)
+                if taking_over:
+                    self.guard.check(applied, feedback.q, feedback.dq)
+                self._publish(applied, start + (end - start) * s)
             if self.ramp_log is not None:
-                self.ramp_log(self.last_write, "ramp_in" if taking_over else "ramp_out", feedback, command)
+                self.ramp_log(self.last_write, "ramp_in" if taking_over else "ramp_out", feedback, applied)
             if i < count:
                 time.sleep(max(0., began + (i + 1) * period - time.monotonic()))
 

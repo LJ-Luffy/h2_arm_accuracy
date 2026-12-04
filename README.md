@@ -31,8 +31,8 @@
 | 净空与站立 | 点位最小净空 **29.32 mm**，最小硬限位裕度 **18.17°**。灵巧手增重 20% 时，最大 ΔCoM **16.07 mm**，最小双脚支撑裕度 **65.55 mm**。 |
 | 手背与四机视线 | 手背朝右或右上，掌心朝内或朝下。保留的 24 点通过 **384/384** 条视线检查，最大入射角 **53.56°**，最小投影球距 **1.372 倍球径**。1.35 倍门槛对应 **5.25 mm** 等效边缘净隙。 |
 | 18 点标定 | 位置条件数 **2.17**，使用由 CAD 和现场 Motive 四球测量提供的安装偏移。 |
-| 控制与取窗 | 100 Hz 分轴 PD、重力前馈和稳态积分。每段 Minimum-Jerk 直达，等待 **1.0 s** 后取 **1.0 s** 数据。 |
-| MuJoCo 受扰动闭环 | **138/138** 次在 **0.95 s** 内稳定进入 **0.05 mm** 误差带，稳态窗内最大误差 **0.0438 mm**。最高力矩比 **19.38%**。 |
+| 控制与取窗 | 100 Hz 分轴 PD、重力前馈和稳态积分。每段 Minimum-Jerk 直达，到位后等待 **2.0 s**，再取 **1.0 s** 数据。 |
+| MuJoCo 受扰动闭环 | **138/138** 次在 **1.07 s** 内稳定进入 **0.05 mm** 误差带，稳态窗内最大误差 **0.0452 mm**。最高力矩比 **19.34%**。 |
 
 固定零位站姿下，腕内 TCP 的几何下界为 **1.0247 m**。低位点靠近台面前沿的身体侧，给手掌和指尖留出净空。[正式点表](config/waypoints.json) · [选点及三阶段结果](docs/手臂控制与选点说明.md)
 
@@ -84,18 +84,22 @@ python3 scripts/tools/fetch_wuji_hand2.py
 
 操作电脑接入实验室 Wi-Fi，从项目根目录同步到 PC2。实机运行需要 Python 3、NumPy、SciPy、PyYAML 和支持 H2 的宇树 Python SDK。PC2 默认从 `eth0` 向 PC1 收发运控数据，可用 `--interface` 覆盖。[实机控制与归位细节](docs/手臂控制与选点说明.md#实机无线操作)
 
-1. **分阶段单次检查。** 启动时自动预检点位和路径，接管前检查站立 FSM、关节静止与力矩。每点打印 FK 误差，核对球影后按回车。运行结束后汇总 FK 误差，保存 `telemetry.csv`、`fk_errors.csv` 和 `real_tuning_report.md`。
+1. **分阶段单次检查。** 预检和平滑接管后，右臂移动到 `initial_q`，停稳后以 100 Hz 保持。确认周围安全和动捕就绪，再按回车启动本阶段。每个目标停留 **3 秒**，程序打印 FK 跟踪误差并自动继续。运行结束后保存 `telemetry.csv`、`fk_errors.csv` 和 `real_tuning_report.md`。输出目录已有记录时自动添加时间戳，终端显示本次实际目录。
 
    ```bash
    # 单次检查 A–C
-   python3 scripts/check_real_rp.py --confirm
+   python3 scripts/check_real_rp.py
    # 单次检查 K01–K18
-   python3 scripts/check_real_calib.py --confirm
+   python3 scripts/check_real_calib.py
    # 单次检查 D–F
-   python3 scripts/check_real_ap.py --confirm
+   python3 scripts/check_real_ap.py
    ```
 
-2. **分阶段正式采集。** 单次走位和 Motive 球影通过检查后，每阶段各录一个 Take。
+   加 `--confirm` 可在起始位确认之外再逐点确认。每个目标默认等待 2 秒、取窗 1 秒。
+
+   实机默认规划速度为 50%，右臂位置增益与阻尼独立设置。2026-12-04 的调参对照使用当时的 2 秒停留和到位后 1–2 秒取窗。[实机调参记录](docs/手臂控制与选点说明.md#2026-12-04-实机调参)
+
+2. **分阶段正式采集。** 单次走位和 Motive 球影通过检查后，每阶段各录一个 Take。在 `initial_q` 等待时确认 Motive 已开始录制，再按回车。复测目录同样自动加时间戳，后续离线分析使用终端显示的目录。
 
    ```bash
    # 正式 RP，各点 20 次
@@ -106,7 +110,7 @@ python3 scripts/tools/fetch_wuji_hand2.py
    python3 scripts/run_experiment.py --mode real --stage ap --out data/raw/ap
    ```
 
-**按一次 Ctrl+C、收到一次 SIGTERM 或逐点确认时输入 `q`**，程序先刹停，再按预检路径回到接管前姿态，稳住后平滑释放。**再次按 Ctrl+C** 会立即中止归位并原地释放。急停文件、反馈或看门狗故障同样触发原地释放。运行前核对脚位、台面、线缆和现场硬件急停。
+**按一次 Ctrl+C、在确认提示输入 `q` 或终端断开**时，程序刹停并按预检路径回到接管前姿态，稳住后平滑释放。一次 SIGTERM 同样请求安全归位。**再次按 Ctrl+C** 会立即中止归位并原地释放。急停文件、反馈或看门狗故障同样触发原地释放。运行前核对脚位、台面、线缆和现场硬件急停。
 
 <details>
 <summary>同步项目和回传日志</summary>

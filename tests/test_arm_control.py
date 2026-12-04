@@ -326,6 +326,7 @@ class PlanningTests(unittest.TestCase):
                     self.assertGreater(margin, .06)
                 start = row["q_target_rad"]
         for p in self.points["paths"].values():
+            self.assertEqual((p["settle_s"], p["window_s"], p["dwell_s"]), (2., 1., 3.))
             self.assertGreaterEqual(p["minimum_path_clearance_bound_mm"], 15)
             self.assertGreaterEqual(p["minimum_path_limit_margin_bound_deg"], 15)
             self.assertLessEqual(p["max_rebound_after_tcp_within_50mm_mm"], .001)
@@ -399,6 +400,40 @@ class ControllerTests(unittest.TestCase):
         c.reset()
         np.testing.assert_array_equal(c.disturbance, np.zeros(7))
 
+    def test_invalid_gain_scales(self):
+        for name in ('position_scale', 'damping_scale', 'integral_scale'):
+            for value in (-.1, 1.1, np.nan, True, "0.5", [1., 1.]):
+                with self.assertRaises(ValueError):
+                    PrecisionController(**{name: value})
+
+    def test_independent_real_position_and_damping_preserve_integral_gain(self):
+        c = PrecisionController(config=self.cfg, gain_scale=.5,
+                                position_scale=.75, damping_scale=1.)
+        np.testing.assert_allclose(c.kp, np.array(self.cfg['kp']) * .75)
+        np.testing.assert_allclose(c.kd, self.cfg['kd'])
+        np.testing.assert_allclose(c.ki, np.array(self.cfg['ki']) * .5)
+        command = c.update(self.q, np.zeros(7), self.q + .001, np.full(7, .005), .01)
+        self.assertTrue(np.all(c.disturbance > 0.))
+        self.assertTrue(np.all(abs(command.tau + command.kp * (command.q - self.q)
+                                  + command.kd * command.dq) <= c.budget))
+
+    def test_independent_axis_integral_scale_stays_within_configured_gain(self):
+        scales = np.array([1., 1.75, 1., 1., 1., 1., 1.])
+        c = PrecisionController(config=self.cfg, gain_scale=.5, integral_scale=scales)
+        np.testing.assert_allclose(c.ki, np.array(self.cfg['ki']) * .5 * scales)
+        for scales in ([1., 3., 1., 1., 1., 1., 1.], [1., np.nan, 1., 1., 1., 1., 1.], [1., 1.]):
+            with self.assertRaises(ValueError):
+                PrecisionController(config=self.cfg, gain_scale=.5, integral_scale=scales)
+
+    def test_zero_position_gain_backs_off_velocity_to_fit_torque_budget(self):
+        cfg = {**self.cfg, "kp": [*self.cfg["kp"][:6], 0.], "torque_fraction": .1}
+        controller = PrecisionController("pd_tuned", cfg)
+        velocity = np.zeros(7)
+        velocity[-1] = -.5
+        command = controller.update(self.q, velocity, self.q, np.zeros(7), .01)
+        np.testing.assert_array_equal(command.q, self.q)
+        self.assertAlmostEqual(command.kd[-1] * (command.dq[-1] - velocity[-1]), controller.budget[-1])
+
     def test_bad_configuration(self):
         for change in (
             {"kp": [1e5] * 7},
@@ -454,6 +489,14 @@ class HardwareSafetyTests(unittest.TestCase):
     def test_guard_tracking_error(self):
         with self.assertRaises(RuntimeError):
             CommandGuard(self.model, self.cfg).check(self.command(), self.q + 0.2)
+
+    def test_guard_checks_complete_torque_with_measured_velocity(self):
+        command = self.command()
+        command.tau[-1] = TAU_MAX[-1] * self.cfg["torque_fraction"]
+        velocity = np.zeros(7)
+        velocity[-1] = -.2
+        with self.assertRaisesRegex(RuntimeError, "Estimated total torque limit"):
+            CommandGuard(self.model, self.cfg).check(command, self.q, velocity)
 
     def test_fsm_rejected(self):
         b = RealBackend("test", self.model, self.cfg)

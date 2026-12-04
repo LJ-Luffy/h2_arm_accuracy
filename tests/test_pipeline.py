@@ -335,10 +335,11 @@ class PipelineTests(unittest.TestCase):
             np.testing.assert_allclose(visit.q, point["q_target_rad"], atol=1e-12)
         gap = self.data / "gap.csv"
         source = self.data / "calib/mocap.csv"
+        start, window = self.truth["settle_s"], self.truth["window_s"]
         with source.open() as src, gap.open("w") as dst:
             dst.write(next(src))
             for line in src:
-                if not (1.1 <= float(line.split(",")[0]) <= 1.7):
+                if not (start + .1 * window <= float(line.split(",")[0]) <= start + .7 * window):
                     dst.write(line)
         with self.assertRaises(ValueError):
             extract_visits(gap, self.data / "calib/events.csv")

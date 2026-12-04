@@ -2,13 +2,17 @@
 
 from dataclasses import dataclass
 from contextlib import ExitStack, contextmanager
+from datetime import datetime
+import errno
 from hashlib import sha256
+from itertools import count
 import json
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import signal
 import sys
+import termios
 import threading
 import time
 
@@ -18,7 +22,7 @@ from scipy.spatial.transform import Rotation
 
 from h2_accuracy.io_utils import sampling_window
 from . import diagnostics
-from .controller import PrecisionController
+from .controller import PrecisionController, real_gain_scales
 from .experiment import STAGES, path_metrics, settling_time, writer
 from .geometry import SafetyGeometry
 from .model import MODEL, ROOT, TAU_MAX
@@ -33,6 +37,46 @@ FK_COLUMNS = (
     "time_s,stage,point_id,trial,n_frames,fk_dx_mm,fk_dy_mm,fk_dz_mm,fk_position_error_mm,"
     "fk_orientation_error_deg,max_steady_joint_error_deg,settling_s,peak_torque_percent"
 ).split(",")
+RUN_LOG_FILES = ("telemetry.csv", "joints.csv", "events.csv", "fk_errors.csv", "real_run.json")
+DISCONNECTED_ERRNOS = (errno.EBADF, errno.EIO, errno.EPIPE)
+
+
+def new_run_directory(requested):
+    """Reserve an empty directory without replacing a previous run, even on a same-second retry."""
+    base = Path(requested)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    for attempt in count():
+        suffix = "" if attempt == 1 else f"_{attempt:02d}"
+        out = base if attempt == 0 else base.with_name(f"{base.name}_{stamp}{suffix}")
+        out.mkdir(parents=True, exist_ok=True)
+        try:
+            if any(out.iterdir()):
+                continue
+            # Exclusive creation also reserves a pre-existing empty directory.
+            with (out / "real_run.json").open("x", encoding="utf-8"):
+                pass
+        except (FileExistsError, FileNotFoundError):
+            continue
+        return out
+
+
+def discard_run_without_feedback(out, keep_directory):
+    for name in RUN_LOG_FILES:
+        (out / name).unlink(missing_ok=True)
+    if not keep_directory:
+        try:
+            out.rmdir()
+        except OSError as exc:
+            if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY):
+                raise
+
+
+def terminal_message(*args, **kwargs):
+    try:
+        print(*args, **kwargs)
+    except OSError as exc:
+        if exc.errno not in DISCONNECTED_ERRNOS:
+            raise
 
 
 def control_interface(interface=None):
@@ -83,6 +127,10 @@ class StopRequest:
     def request(self, *_):
         self.count += 1
 
+    def request_gracefully(self, *_):
+        if not self.count:
+            self.count = 1
+
     def check(self, returning=False):
         if self.count >= 2:
             raise ImmediateRelease("再次收到停止请求，原地释放手臂控制")
@@ -92,9 +140,11 @@ class StopRequest:
 
 @contextmanager
 def stop_signals(stop):
-    signals = (signal.SIGINT, signal.SIGTERM)
-    previous = {s: signal.signal(s, stop.request) for s in signals}
+    previous = {}
     try:
+        for signum, handler in ((signal.SIGINT, stop.request), (signal.SIGTERM, stop.request),
+                                (signal.SIGHUP, stop.request_gracefully)):
+            previous[signum] = signal.signal(signum, handler)
         yield
     finally:
         for s, handler in previous.items():
@@ -113,17 +163,32 @@ class Confirmation:
         return self
 
     def __exit__(self, *_):
-        os.set_blocking(self.fd, self.blocking)
+        try:
+            os.set_blocking(self.fd, self.blocking)
+        except OSError as exc:
+            if exc.errno not in DISCONNECTED_ERRNOS:
+                raise
 
     def begin(self):
         self.buffer = b""
-        self.read_bytes()  # Discard input typed before this point's prompt.
+        if os.isatty(self.fd):
+            try:
+                termios.tcflush(self.fd, termios.TCIFLUSH)
+            except termios.error as exc:
+                if exc.args[0] not in DISCONNECTED_ERRNOS:
+                    raise
+        else:
+            self.read_bytes()  # Discard input typed before this point's prompt.
 
     def read_bytes(self):
         try:
             return os.read(self.fd, 4096)
         except BlockingIOError:
             return None
+        except OSError as exc:
+            if exc.errno in DISCONNECTED_ERRNOS:
+                return b""
+            raise
 
     def poll(self):
         chunk = self.read_bytes()
@@ -139,7 +204,7 @@ class Confirmation:
         answer = line.strip().lower()
         if answer in (b"q", b""):
             return answer.decode()
-        print("按回车继续，输入 q 安全归位。", flush=True)
+        terminal_message("按回车继续，输入 q 安全归位。", flush=True)
         return None
 
 
@@ -156,10 +221,10 @@ class TelemetryLog:
 
     def sample(self, now, label, phase, feedback, qd, vd, ff):
         with self.lock:
-            if now <= self.last_time:
-                return  # A watchdog release may overtake the final control-loop sample.
-            self.last_time = now
             stamp = self.origin + now
+            if stamp <= self.last_time:
+                return  # A watchdog release may overtake the final control-loop sample.
+            self.last_time = stamp
             self.telemetry.writerow([stamp, *label, phase, *feedback.q, *feedback.dq,
                                     *qd, *vd, *ff, *feedback.tau_est])
             self.frames_written += 1
@@ -227,7 +292,7 @@ class RealLoop:
         self.geo, self.heavy, self.cfg, self.stop = geo, heavy, cfg, stop
         self.period = 1 / cfg["control_hz"]
         self.deadline = robot.last_write + self.period
-        self.settle, self.window = sampling_window(cfg)
+        self.settle, _ = sampling_window(cfg)
         self.last_q = robot.q_home
         self.last_motion = None
         self.returning = False
@@ -280,7 +345,8 @@ class RealLoop:
                 arrival = now
                 if measured_point:
                     self.log.arrived(now, leg.label)
-            phase = "hold" if arrival is not None else "move"
+            in_window = measured_point and arrival is not None and now - arrival >= self.settle - 1e-8
+            phase = "move" if arrival is None else ("window" if in_window else "hold")
             qd, vd, _ = path.sample(t) if arrival is None else (path.end, np.zeros(7), None)
             feedback = self.send(now, leg.label, phase_override or phase, qd, vd)
             self.last_motion = (path, t) if arrival is None else None
@@ -291,7 +357,7 @@ class RealLoop:
                 delta_mm = (tcp[:3, 3] - target[:3, 3]) * 1000
                 times.append(elapsed)
                 errors.append(np.linalg.norm(delta_mm))
-                if self.settle - 1e-8 <= elapsed < leg.dwell_s - 1e-8:
+                if in_window:
                     positions.append(delta_mm)
                     angles.append(Rotation.from_matrix(target[:3, :3].T @ tcp[:3, :3]).magnitude())
                     joints.append(np.max(abs(feedback.q - path.end)))
@@ -309,16 +375,30 @@ class RealLoop:
             peak_torque_percent=float(np.max(peak / TAU_MAX) * 100),
         )
 
-    def confirm(self, confirmation, leg):
+    def confirm(self, confirmation, leg, *, start=False):
+        phase = "wait_start" if start else "confirm"
+        target = leg.path.end
+        zeros = np.zeros(7)
+        if start:
+            until = time.monotonic() + self.settle
+            while not self.stationary_at(self.robot.feedback(), target):
+                now = self.tick()
+                if now >= until:
+                    raise RuntimeError("起始位反馈未稳定，原地释放手臂控制")
+                self.send(now, leg.label, "hold", target, zeros)
+            prompt = ("已到达起始位 initial_q。确认周围安全及动捕就绪后，按回车开始自动执行后续目标点"
+                      "（输入 q 或按 Ctrl+C 安全归位）。")
+        else:
+            prompt = f"{leg.stage.upper()} / {leg.point_id} 已完成。按回车继续，输入 q 安全归位。"
         confirmation.begin()
-        print(f"{leg.stage.upper()} / {leg.point_id} 已完成。按回车继续，输入 q 安全归位。", flush=True)
+        terminal_message(prompt, flush=True)
         while True:
-            self.send(self.tick(), leg.label, "confirm", leg.path.end, np.zeros(7))
+            self.send(self.tick(), leg.label, phase, target, zeros)
             answer = confirmation.poll()
             if answer == "":
                 return
             if answer == "q":
-                self.stop.request()
+                self.stop.request_gracefully()
                 raise RequestedStop
 
     def return_home(self, initial):
@@ -376,10 +456,10 @@ def print_fk(row):
     xyz = "/".join(f"{row[f'fk_d{axis}_mm']:+.3f}" for axis in "xyz")
     seconds = row["settling_s"]
     settling = "未进入误差带" if seconds is None else f"{seconds:.2f} s"
-    print(f"[{stage.upper()} / {point} / {trial}] FK 位置 {row['fk_position_error_mm']:.3f} mm "
-          f"(ΔX/Y/Z {xyz} mm) | 姿态 {row['fk_orientation_error_deg']:.3f}° | "
-          f"最大关节误差 {row['max_steady_joint_error_deg']:.3f}° | "
-          f"收敛 {settling} | 峰值力矩 {row['peak_torque_percent']:.1f}%", flush=True)
+    terminal_message(f"[{stage.upper()} / {point} / {trial}] FK 跟踪误差（平均距离）{row['fk_position_error_mm']:.3f} mm "
+                     f"(ΔX/Y/Z {xyz} mm) | 姿态 {row['fk_orientation_error_deg']:.3f}° | "
+                     f"最大关节误差 {row['max_steady_joint_error_deg']:.3f}° | "
+                     f"收敛 {settling} | 峰值力矩 {row['peak_torque_percent']:.1f}%", flush=True)
 
 
 def print_fk_summary(rows):
@@ -389,8 +469,8 @@ def print_fk_summary(rows):
             groups.setdefault((row["stage"], row["point_id"]), []).append(row)
     if not groups:
         return
-    print("\n逐点 FK 误差汇总（关节反馈稳态窗）")
-    print("阶段    点位   次数   位置平均/最大 mm    姿态最大 °   关节最大 °   收敛最慢 s   力矩峰值 %")
+    terminal_message("\n逐点 FK 误差汇总（关节反馈估计，实际空间精度由动捕测量）")
+    terminal_message("阶段    点位   次数   位置平均/最大 mm    姿态最大 °   关节最大 °   收敛最慢 s   力矩峰值 %")
     valid = []
     for (stage, point), group in groups.items():
         valid.extend(group)
@@ -400,32 +480,34 @@ def print_fk_summary(rows):
         seconds = [r["settling_s"] for r in group]
         settling = "未收敛" if None in seconds else f"{max(seconds):.2f}"
         torque = max(r["peak_torque_percent"] for r in group)
-        print(f"{stage.upper():<7} {point:<6} {len(group):>3}    {np.mean(pos):>8.3f}/{max(pos):<8.3f} "
-              f"{orient:>10.3f} {joint:>12.3f} {settling:>12} {torque:>11.1f}")
+        terminal_message(f"{stage.upper():<7} {point:<6} {len(group):>3}    {np.mean(pos):>8.3f}/{max(pos):<8.3f} "
+                         f"{orient:>10.3f} {joint:>12.3f} {settling:>12} {torque:>11.1f}")
     positions = [row["fk_position_error_mm"] for row in valid]
-    print(f"合计 {len(valid)} 次 | FK 位置最大/平均 {max(positions):.3f}/{np.mean(positions):.3f} mm | "
-          f"FK 姿态最大 {max(r['fk_orientation_error_deg'] for r in valid):.3f}° | "
-          f"峰值力矩 {max(r['peak_torque_percent'] for r in valid):.1f}%", flush=True)
+    terminal_message(f"合计 {len(valid)} 次 | FK 位置最大/平均 {max(positions):.3f}/{np.mean(positions):.3f} mm | "
+                     f"FK 姿态最大 {max(r['fk_orientation_error_deg'] for r in valid):.3f}° | "
+                     f"峰值力矩 {max(r['peak_torque_percent'] for r in valid):.1f}%", flush=True)
 
 
 def execute_real(args, arm, cfg, initial, make_legs):
     """Prepare against measured held joints before enabling, then own the full SDK session."""
     if cfg["control_hz"] != 100:
         raise ValueError("实机控制配置须使用 100 Hz")
-    cfg = {**cfg, "startup_gain_scale": args.gain_scale, "estop_file": args.estop_file}
+    gain_scale, position_scale, damping_scale, integral_scale = real_gain_scales(cfg, args.gain_scale)
+    cfg = {**cfg, "startup_gain_scale": gain_scale, "estop_file": args.estop_file}
     check_estop(cfg)
-    controller = PrecisionController(args.controller, cfg, arm, args.gain_scale)
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    names = ("telemetry.csv", "events.csv", "joints.csv", "fk_errors.csv", "real_run.json",
-             diagnostics.REPORT_FILENAME, diagnostics.SUMMARY_FILENAME)
-    if any((out / name).exists() for name in names):
-        raise FileExistsError(f"{out} 已有实机日志，请用 --out 指定新目录")
+    controller = PrecisionController(args.controller, cfg, arm, gain_scale, position_scale=position_scale,
+                                     damping_scale=damping_scale, integral_scale=integral_scale)
     settle, window = sampling_window(cfg)
+    wait_start = not getattr(args, "no_wait_start", False)
+    confirm_points = getattr(args, "confirm", False)
+    requested = Path(args.out)
+    keep_directory = requested.is_dir()
     stop = StopRequest()
     setup = {}
+    out = log = None
 
     def prepare(q, held):
+        nonlocal out, log
         geo, heavy = real_geometry(arm, held, reference_q=q)
         entry_support = min(geo.standing.metrics(q)[3], heavy.metrics(q)[3])
         if entry_support < REAL_MIN_SUPPORT_FLOOR_M:
@@ -435,47 +517,69 @@ def execute_real(args, arm, cfg, initial, make_legs):
         cfg["min_support_margin_m"] = min(MIN_SUPPORT_MARGIN_M, entry_support - REAL_SUPPORT_ENTRY_SLACK_M)
         margin = min(cfg["soft_margin_deg"], arm.limit_margin_deg(q))
         legs = make_legs(q, geo, heavy, cfg, margin)
+        if wait_start and (not legs or legs[0].label != ("transfer", "initial", 0)):
+            raise ValueError("实机起始确认需要先转入 initial_q")
         setup.update(geo=geo, heavy=heavy, legs=legs)
-        metadata = dict(controller=args.controller, gain_scale=args.gain_scale, control_hz=cfg["control_hz"],
+        metadata = dict(controller=args.controller, gain_scale=gain_scale, control_hz=cfg["control_hz"],
+                        position_scale=position_scale, damping_scale=damping_scale,
+                        integral_gain_scale=np.asarray(cfg.get("real_integral_gain_scale", 1.)).tolist(),
+                        integral_during_motion=True,
+                        kp=controller.kp.tolist(), kd=controller.kd.tolist(), ki=controller.ki.tolist(),
+                        velocity_rad_s=np.asarray(cfg["velocity"]).tolist(),
+                        acceleration_rad_s2=np.asarray(cfg["acceleration"]).tolist(),
                         settle_s=settle, window_s=window, dwell_s=settle + window, q_home_rad=q.tolist(),
+                        wait_start=wait_start, confirm_points=confirm_points,
                         entry_support_margin_m=entry_support, max_com_shift_m=cfg["max_com_shift_m"],
                         min_support_margin_m=cfg["min_support_margin_m"],
                         arm_model_sha256=sha256(MODEL.read_bytes()).hexdigest())
+        out = new_run_directory(requested)
+        log = TelemetryLog(stack, out)
         (out / "real_run.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        terminal_message(f"本次日志目录：{out}", flush=True)
 
     rows = []
-    log = None
     try:
         with stop_signals(stop), ExitStack() as stack:
-            confirmation = stack.enter_context(Confirmation(sys.stdin)) if getattr(args, "confirm", False) else None
-            log = TelemetryLog(stack, out)
-            with RealBackend(args.interface, arm, cfg, prepare, log.ramp, lambda: stop.count) as robot:
+            confirmation = stack.enter_context(Confirmation(sys.stdin)) if wait_start or confirm_points else None
+            if not confirm_points:
+                terminal_message(f"每点停留 {settle + window:g} s 后自动继续，Ctrl+C 刹停并归位。", flush=True)
+            with RealBackend(args.interface, arm, cfg, prepare, lambda *sample: log.ramp(*sample),
+                             lambda: stop.count, running_gains=(controller.kp, controller.kd)) as robot:
                 legs = setup["legs"]
+                controller.last_ff = robot.last_command.tau.copy()
                 loop = RealLoop(robot, controller, log, setup["geo"], setup["heavy"], cfg, stop)
                 try:
                     for i, leg in enumerate(legs):
                         if leg.stage in STAGES:
                             robot.guard.margin_deg = cfg["soft_margin_deg"]
                         row = loop.visit(leg)
+                        if wait_start and i == 0:
+                            loop.confirm(confirmation, leg, start=True)
                         if row is not None:
                             rows.append(row)
                             log.result(row)
                             print_fk(row)
-                            if confirmation is not None and i + 1 < len(legs):
+                            if confirm_points:
                                 loop.confirm(confirmation, leg)
                 except RequestedStop:
-                    print("收到停止请求，正在安全归位到接管前姿态（再次按 Ctrl+C 立即原地释放）", flush=True)
+                    terminal_message("收到停止请求，正在安全归位到接管前姿态（再次按 Ctrl+C 立即原地释放）", flush=True)
                 else:
-                    print("走位完成，正在安全归位到接管前姿态（按两次 Ctrl+C 立即原地释放）", flush=True)
+                    terminal_message("走位完成，正在安全归位到接管前姿态（按两次 Ctrl+C 立即原地释放）", flush=True)
                 loop.return_home(initial)
     finally:
         print_fk_summary(rows)
         # The SDK has been released and the telemetry files are closed.
         if log is not None and log.frames_written:
+            args.out = out
             try:
                 diagnostics.analyze(out)
             except Exception as exc:
-                print(f"调参报告生成失败 · {exc}", file=sys.stderr, flush=True)
+                terminal_message(f"调参报告生成失败 · {exc}", file=sys.stderr, flush=True)
             else:
-                print(f"调参报告已保存至 {out / diagnostics.REPORT_FILENAME}", flush=True)
+                terminal_message(f"调参报告已保存至 {out / diagnostics.REPORT_FILENAME}", flush=True)
+        elif out is not None:
+            try:
+                discard_run_without_feedback(out, keep_directory and out == requested)
+            except OSError as exc:
+                terminal_message(f"空日志目录清理失败 · {exc}", file=sys.stderr, flush=True)
     return rows

@@ -53,11 +53,11 @@ def csv_writer(stack, path, columns):
     return writer
 
 
-def write_stage(folder, stage, points, model, world_torso, offset, rng):
+def write_stage(folder, stage, points, model, world_torso, offset, rng, sampling):
     folder.mkdir(parents=True, exist_ok=True)
     repeats = points[0]["trials"]
     visits = schedule(list(range(len(points))), stage, repeats)
-    settle, window = sampling_window()
+    settle, window = sampling
     hz = 20
     dwell = settle + window
     stride = np.ceil(dwell) + 1
@@ -120,9 +120,11 @@ def generate(out, model_path, seed, tcp_link=None):
     with (out / "offset.yaml").open("w", encoding="utf-8") as stream:
         yaml.safe_dump({"tcp_link": model.tip_link, "T_tcp_rb": {
             "xyz_m": offset[:3, 3].tolist(), "quat_xyzw": quaternion(offset).tolist()}}, stream)
-    truth = {"synthetic": True, "T_world_torso": world_torso.tolist(), "T_tcp_rb": offset.tolist()}
+    settle, window = sampling_window()
+    truth = {"synthetic": True, "settle_s": settle, "window_s": window,
+             "T_world_torso": world_torso.tolist(), "T_tcp_rb": offset.tolist()}
     for stage, rows in points.items():
-        truth[stage] = write_stage(out / stage, stage, rows, model, world_torso, offset, rng)
+        truth[stage] = write_stage(out / stage, stage, rows, model, world_torso, offset, rng, (settle, window))
     json_file(out / "truth.json", truth)
 
 

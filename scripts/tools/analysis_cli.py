@@ -10,7 +10,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from h2_accuracy.io_utils import extract_visits, sampling_window, validate_sampling_window
+from h2_accuracy.io_utils import (
+    MAX_SETTLE_S, MAX_WINDOW_S, MIN_SETTLE_S, extract_visits, sampling_window, validate_sampling_window,
+)
 
 
 def run(main):
@@ -62,9 +64,9 @@ def parser(description):
     p.add_argument("--out", type=Path, required=True, help="分析结果目录")
     p.add_argument("--rigid-body", help="Motive 刚体名称")
     p.add_argument("--settle-s", default=settle, type=float,
-                   help=f"等待时间 [0.5, 3.0] s（默认 {settle:.1f}）")
+                   help=f"等待时间 [{MIN_SETTLE_S:.1f}, {MAX_SETTLE_S:.1f}] s（默认 {settle:.1f}）")
     p.add_argument("--window-s", default=window, type=float,
-                   help=f"统计窗口 (0, 2.0] s（默认 {window:.1f}）")
+                   help=f"统计窗口 (0, {MAX_WINDOW_S:.1f}] s（默认 {window:.1f}）")
     return p
 
 

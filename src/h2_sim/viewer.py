@@ -56,6 +56,7 @@ class Playback:
         self.settle_s, self.window_s = sampling_window(self.cfg)
         self.control_ticks=round(self.period/self.plant.model.opt.timestep)
         if not np.isclose(self.control_ticks*self.plant.model.opt.timestep,self.period): raise ValueError('Invalid control period')
+        self.hold_ticks = int(np.ceil((self.settle_s + self.window_s) / self.period - 1e-10)) * self.control_ticks
         self._next()
 
     def _next(self):
@@ -72,8 +73,7 @@ class Playback:
         self.path=plan_approach(start,self.goal,self.cfg)
         dt=self.plant.model.opt.timestep
         self.move_ticks=int(np.ceil(self.path.duration/dt/self.control_ticks))*self.control_ticks
-        dwell_ticks = int(np.ceil((self.settle_s + self.window_s) / self.period - 1e-10)) * self.control_ticks
-        self.visit_tick=0;self.total_ticks=self.move_ticks+dwell_ticks
+        self.visit_tick=0;self.total_ticks=self.move_ticks+self.hold_ticks
 
     def advance(self, duration):
         dt=self.plant.model.opt.timestep

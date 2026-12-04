@@ -157,6 +157,7 @@ class CliRegressionTests(unittest.TestCase):
         self.call("eval_accuracy", *self.arguments("ap", result / "ap"), "--waypoints", waypoints,
                   "--calibration", calib, "--offset", self.data / "offset.yaml")
         truth = json.loads((self.data / "truth.json").read_text())
+        self.assertEqual((truth["settle_s"], truth["window_s"]), (2., 1.))
         with (result / "ap/ap_summary.csv").open() as stream:
             for row in csv.DictReader(stream):
                 np.testing.assert_allclose([float(row[f"d{axis}_mm"]) for axis in "xyz"],
@@ -164,7 +165,7 @@ class CliRegressionTests(unittest.TestCase):
         for stage in ("rp", "calib", "ap"):
             record = yaml.safe_load((result / stage / "run_metadata.yaml").read_text())
             self.assertEqual(record["stage"], stage)
-            self.assertEqual(record["settle_s"], 1.0)
+            self.assertEqual(record["settle_s"], 2.0)
             self.assertEqual(record["window_s"], 1)
             for source in record["inputs"].values():
                 self.assertEqual(source["sha256"], hashlib.sha256(Path(source["path"]).read_bytes()).hexdigest())

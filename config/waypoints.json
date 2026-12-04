@@ -3175,10 +3175,10 @@
         0.26761620513773493
       ],
       "max_rebound_after_tcp_within_50mm_mm": 0.0,
-      "settle_s": 1.0,
+      "settle_s": 2.0,
       "window_s": 1.0,
-      "dwell_s": 2.0,
-      "estimated_duration_s": 987.9324248003397,
+      "dwell_s": 3.0,
+      "estimated_duration_s": 1127.9324248003386,
       "minimum_path_back_of_hand_z_bound": 0.10015207286706049,
       "maximum_path_back_of_hand_y_bound": -0.45798378602183365
     },
@@ -3212,10 +3212,10 @@
         0.10422573200994761
       ],
       "max_rebound_after_tcp_within_50mm_mm": 0.0,
-      "settle_s": 1.0,
+      "settle_s": 2.0,
       "window_s": 1.0,
-      "dwell_s": 2.0,
-      "estimated_duration_s": 1702.2958841898378,
+      "dwell_s": 3.0,
+      "estimated_duration_s": 1842.2958841898378,
       "minimum_path_back_of_hand_z_bound": 0.10015372947892703,
       "maximum_path_back_of_hand_y_bound": -0.45798378602183365
     },
@@ -3249,10 +3249,10 @@
         0.10422573200994761
       ],
       "max_rebound_after_tcp_within_50mm_mm": 0.0,
-      "settle_s": 1.0,
+      "settle_s": 2.0,
       "window_s": 1.0,
-      "dwell_s": 2.0,
-      "estimated_duration_s": 255.6137895491997,
+      "dwell_s": 3.0,
+      "estimated_duration_s": 279.61378954919974,
       "minimum_path_back_of_hand_z_bound": 0.10015374438272714,
       "maximum_path_back_of_hand_y_bound": -0.45798378602183365
     }

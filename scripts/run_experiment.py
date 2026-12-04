@@ -11,8 +11,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from h2_accuracy.io_utils import sampling_window
-from h2_control.controller import DEFAULT_REAL_GAIN_SCALE, MODES, load_config
+from h2_accuracy.io_utils import MAX_SETTLE_S, MIN_SETTLE_S, sampling_window
+from h2_control.controller import DEFAULT_REAL_GAIN_SCALE, MODES, load_config, real_gain_scales
 from h2_control.experiment import (
     STAGES, evaluate_pipeline, preflight, read_waypoints, run_simulation, schedule, select_waypoints,
 )
@@ -30,7 +30,7 @@ def run_real(args, data, cfg, stages, repeats):
         start = initial
         transfer = plan_approach(q, initial, config)
         checked_path(transfer, arm, geo, heavy, config, margin)
-        legs = [Leg("transfer", "initial", 0, transfer, dwell)]
+        legs = [Leg("transfer", "initial", 0, transfer, 1.)]
         checked = set()
         for stage in stages:
             for row, trial in schedule(data[stage], stage, repeats):
@@ -48,10 +48,12 @@ def run_real(args, data, cfg, stages, repeats):
 
 
 def add_real_arguments(p):
-    p.add_argument("--confirm", action="store_true", help="点间保持 100 Hz 稳定控制，回车继续，q 归位")
+    p.add_argument("--confirm", action="store_true", help="起始位确认之外，每个目标点停留后也需按回车")
+    p.add_argument("--no-wait-start", action="store_true", help="实机转入 initial_q 后跳过开场确认，用于自动化")
     p.add_argument("--estop-file", type=Path, help="文件出现时立即就地释放控制权")
     p.add_argument("--interface", help="覆盖 robot_connection.yaml 中的 PC2 运控网口")
-    p.add_argument("--gain-scale", type=float, default=DEFAULT_REAL_GAIN_SCALE)
+    p.add_argument("--gain-scale", type=float, default=DEFAULT_REAL_GAIN_SCALE,
+                   help="规划速度、接管与积分的基础比例；运行 kp/kd 可由 real_*_scale 配置覆盖（默认 0.5）")
 
 
 def main(argv=None, *, check_stage=None):
@@ -75,15 +77,16 @@ def main(argv=None, *, check_stage=None):
     p.add_argument("--dwell-s", type=float, help="临时设置总停留秒数，稳态窗保留在末尾")
     default_out = (ROOT / "data/real_check" / check_stage if check_stage is not None
                    else ROOT / "data/results/arm_experiment")
-    p.add_argument("--out", type=Path, default=default_out, help=f"输出目录（默认 {default_out.relative_to(ROOT)}）")
+    p.add_argument("--out", type=Path, default=default_out,
+                   help=f"输出目录（默认 {default_out.relative_to(ROOT)}；实机目录非空时自动加时间戳）")
     add_real_arguments(p)
     a = p.parse_args(argv)
     demo = a.stage == "demo"
     repeats = (1 if demo else 20) if a.repeats is None else a.repeats
     if repeats < 1:
         p.error("--repeats 须为正整数")
-    if a.confirm and a.mode != "real":
-        p.error("--confirm 用于实机运行")
+    if (a.confirm or a.no_wait_start) and a.mode != "real":
+        p.error("--confirm 和 --no-wait-start 用于实机运行")
     if a.evaluate and (a.mode != "sim" or a.stage != "all" or a.points or repeats < 2):
         p.error("--evaluate 需要 --mode sim --stage all，至少 2 轮且保留全部点位")
     stages = {"all": STAGES, "demo": ("rp", "ap")}.get(a.stage, (a.stage,))
@@ -95,7 +98,7 @@ def main(argv=None, *, check_stage=None):
             cfg["settle_s"], cfg["window_s"] = sampling_window(cfg, a.dwell_s)
         except ValueError as exc:
             if a.dwell_s is not None:
-                raise ValueError("--dwell-s 须覆盖固定取窗与 0.5–3.0 s 的等待") from exc
+                raise ValueError(f"--dwell-s 须覆盖固定取窗与 {MIN_SETTLE_S:.1f}–{MAX_SETTLE_S:.1f} s 的等待") from exc
             raise
         a.controller = a.controller or cfg.get("mode", "adaptive_precision")
         if cfg["tcp_link"] != data["tcp_link"]:
@@ -110,10 +113,10 @@ def main(argv=None, *, check_stage=None):
             hand_scale = profile["hand_mass_scale"]
         else:
             a.interface = control_interface(a.interface)
-            if not 0 < a.gain_scale <= 1:
-                raise ValueError("--gain-scale 须在 (0, 1] 内")
-            cfg["velocity"] = (np.asarray(cfg["velocity"]) * a.gain_scale).tolist()
-            print(f"PC2 运控网口 {a.interface} | 增益和规划速度 {a.gain_scale:.0%}", flush=True)
+            scale, position, damping, _ = real_gain_scales(cfg, a.gain_scale)
+            cfg["velocity"] = (np.asarray(cfg["velocity"]) * scale).tolist()
+            print(f"PC2 运控网口 {a.interface} | 规划速度 {scale:.0%} | "
+                  f"右臂位置增益 {position:.0%} | 右臂阻尼 {damping:.0%}", flush=True)
 
         if a.mode == "real" or a.dry_run or a.evaluate:
             report = preflight(data, cfg, reset_between_stages=a.mode == "sim", hand_mass_scale=hand_scale,

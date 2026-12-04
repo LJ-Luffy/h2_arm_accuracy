@@ -92,6 +92,14 @@ class ControlPhysicsTests(unittest.TestCase):
             self.assertIn("合计 6 次", run.stdout)
             self.assertFalse(output.exists())
 
+    def test_reports_when_sample_rate_misses_entire_window(self):
+        from h2_control.controller import load_config
+        from h2_control.experiment import run_simulation
+
+        cfg = {**load_config(), "settle_s": .503, "window_s": .001}
+        with self.assertRaisesRegex(ValueError, "稳态窗无采样帧"):
+            run_simulation(controller_config=cfg, stages=("rp",), point_ids=["A"], repeats=1, progress=False)
+
     def test_complete_three_stage_pipeline_20_visits(self):
         from h2_control.experiment import run_simulation, evaluate_pipeline
         from h2_control.standing import MAX_COM_SHIFT_M, MIN_SUPPORT_MARGIN_M
@@ -107,7 +115,7 @@ class ControlPhysicsTests(unittest.TestCase):
             self.assertLess(summary["calib_rmse_mm"], 0.02)
             self.assertLess(summary["loocv_rmse_mm"], 0.02)
             self.assertLess(summary["peak_torque_percent"], 40)
-            self.assertEqual((summary["settle_s"], summary["window_s"], summary["dwell_s"]), (1., 1., 2.))
+            self.assertEqual((summary["settle_s"], summary["window_s"], summary["dwell_s"]), (2., 1., 3.))
             self.assertEqual(summary["settled_02mm_by_window"], 138)
             self.assertEqual(summary["settled_005mm_by_window"], 138)
             self.assertLess(summary["worst_arrival_error_mm"], .8)

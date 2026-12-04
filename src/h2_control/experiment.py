@@ -503,6 +503,8 @@ def run_simulation(
                     tau = backend.step(cmd)
                     peak = np.maximum(peak, abs(tau))
                     tick += 1
+                if not window_errors:
+                    raise ValueError(f"{stage}/{row['point_id']}: 稳态窗无采样帧，请检查取窗时长与动捕采样率")
                 visit = dict(
                     stage=stage, point_id=row["point_id"], trial=trial,
                     arrival_error_mm=arrival_error,

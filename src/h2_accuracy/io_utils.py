@@ -10,19 +10,27 @@ from scipy.spatial.transform import Rotation
 import yaml
 
 
+MIN_SETTLE_S = .5
+MAX_SETTLE_S = 4.
+MAX_WINDOW_S = 2.
+
+
 def validate_sampling_window(settle_s, window_s):
-    if not .5 <= settle_s <= 3.:
-        raise ValueError("--settle-s 须在 [0.5, 3.0] s 内")
-    if not 0. < window_s <= 2.:
-        raise ValueError("--window-s 须在 (0, 2.0] s 内")
+    if not MIN_SETTLE_S <= settle_s <= MAX_SETTLE_S:
+        raise ValueError(f"--settle-s 须在 [{MIN_SETTLE_S:.1f}, {MAX_SETTLE_S:.1f}] s 内")
+    if not 0. < window_s <= MAX_WINDOW_S:
+        raise ValueError(f"--window-s 须在 (0, {MAX_WINDOW_S:.1f}] s 内")
 
 
 def sampling_window(config=None, dwell_s=None):
     if config is None:
         path = Path(__file__).resolve().parents[2] / "config/arm_controller.yaml"
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    window = float(config["window_s"])
-    settle = float(config["settle_s"]) if dwell_s is None else round(dwell_s - window, 12)
+    try:
+        window = float(config["window_s"])
+        settle = float(config["settle_s"]) if dwell_s is None else round(dwell_s - window, 12)
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("控制配置须提供有效的 settle_s 和 window_s") from exc
     validate_sampling_window(settle, window)
     return settle, window
 

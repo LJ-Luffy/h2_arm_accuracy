@@ -2,7 +2,7 @@
 tcp_link: right_wrist_yaw_link
 control_hz: 100                     # 控制指令频率，Hz。仿真中周期须为物理步长的整数倍。
 mode: adaptive_precision            # 默认应用重力前馈和低速积分补偿。
-settle_s: 1.0                     # 到位后等待消振，s。
+settle_s: 2.0                     # 到位后等待消振，s。
 window_s: 1.0                     # 稳态取窗，s；总停留为 settle_s + window_s。
 
 # 位置刚度（N·m/rad）和速度阻尼（N·m·s/rad）。按各轴承载和惯量设置。
@@ -28,4 +28,9 @@ max_command_step_rad: 0.025       # 实机相邻两条位置指令差上限，ra
 max_tracking_error_rad: 0.15      # 实机跟踪误差上限，rad。
 feedback_timeout_s: 0.10          # 实机反馈超时，s。
 weight_ramp_s: 2.0                # 实机平滑接管与释放所用时间，s。
-# 实机默认 --gain-scale 0.5，同时缩小 kp、kd、ki 和规划速度。
+# 实机运行增益独立于规划速度；以下设置不影响仿真与左臂保持。
+# 2026-12-04 RP/AP 实机对照；默认规划速度和接管增益仍为 gain_scale=0.5。
+real_position_scale: 1.0         # 右臂运行 kp 乘此比例，省略则使用 gain_scale。
+real_damping_scale: 1.0          # 右臂运行 kd 乘此比例，省略则使用 gain_scale。
+# 低速积分连续作用，不在到点时切换；每轴有效 ki 不超过上面的配置值。
+real_integral_gain_scale: [1.25, 1.5, 1.0, 1.25, 1.0, 1.0, 1.0] # ki * gain_scale * 本项。

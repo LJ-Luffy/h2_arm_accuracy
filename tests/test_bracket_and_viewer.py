@@ -141,6 +141,13 @@ class BRepTests(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec('mujoco'),'MuJoCo is venv-only')
 class ViewerTests(unittest.TestCase):
+    def test_playback_holds_each_target_for_three_seconds(self):
+        from h2_sim.viewer import Playback
+
+        playback = Playback()
+        self.assertEqual((playback.settle_s, playback.window_s), (2., 1.))
+        self.assertAlmostEqual((playback.total_ticks - playback.move_ticks) * playback.plant.model.opt.timestep, 3.)
+
     @unittest.skipUnless(os.environ.get('DISPLAY'), '需要桌面显示服务')
     def test_desktop_window_closes_cleanly(self):
         env = dict(os.environ)

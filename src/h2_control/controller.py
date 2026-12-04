@@ -6,6 +6,7 @@ conditional integration prevents saturation wind-up.
 """
 
 from dataclasses import dataclass
+from numbers import Real
 from pathlib import Path
 import numpy as np
 import yaml
@@ -16,7 +17,45 @@ DEFAULT_REAL_GAIN_SCALE = .5
 
 
 def load_config(path=None):
-    return yaml.safe_load(Path(path or ROOT / "config/arm_controller.yaml").read_text())
+    config = yaml.safe_load(Path(path or ROOT / "config/arm_controller.yaml").read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise ValueError("控制配置须为 YAML 对象")
+    return config
+
+
+def validate_gain_scale(value, name):
+    if isinstance(value, bool) or not isinstance(value, Real) or not 0 < value <= 1:
+        raise ValueError(f"{name} must be a number in (0, 1]")
+    return float(value)
+
+
+def gain_scales(gain_scale, position_scale, damping_scale, integral_scale):
+    base = validate_gain_scale(gain_scale, "gain_scale")
+    position = base if position_scale is None else validate_gain_scale(position_scale, "position_scale")
+    damping = base if damping_scale is None else validate_gain_scale(damping_scale, "damping_scale")
+    integral = np.asarray(integral_scale, dtype=object)
+    if integral.shape not in ((), (7,)) or any(
+        isinstance(value, bool) or not isinstance(value, Real) for value in integral.flat
+    ):
+        raise ValueError("integral_scale must be a number or a list of seven numbers")
+    integral = np.broadcast_to(integral.astype(float), (7,)).copy()
+    if not np.isfinite(integral).all() or np.any(integral < 0) or np.any(integral * base > 1):
+        raise ValueError("integral_scale * gain_scale must be in [0, 1] on each axis")
+    return base, position, damping, integral
+
+
+def real_gain_scales(config, gain_scale):
+    for name in ("real_position_scale", "real_damping_scale"):
+        if name in config:
+            validate_gain_scale(config[name], name)
+    return gain_scales(gain_scale, config.get("real_position_scale"), config.get("real_damping_scale"),
+                       config.get("real_integral_gain_scale", 1.))
+
+
+def torque_budget(fraction):
+    if isinstance(fraction, bool) or not isinstance(fraction, Real) or not 0 < fraction <= .8:
+        raise ValueError("Unsafe torque budget")
+    return TAU_MAX * fraction
 
 
 @dataclass
@@ -33,12 +72,13 @@ class Command:
 
 class PrecisionController:
     def __init__(
-        self, mode="adaptive_precision", config=None, model=None, gain_scale=1.0
+        self, mode="adaptive_precision", config=None, model=None, gain_scale=1.0,
+        *, position_scale=None, damping_scale=None, integral_scale=1.0,
     ):
         if mode not in MODES:
             raise ValueError("Unknown controller mode")
-        if not np.isfinite(gain_scale) or not 0 < gain_scale <= 1:
-            raise ValueError("gain_scale in (0,1]")
+        gain_scale, position_scale, damping_scale, integral_scale = gain_scales(
+            gain_scale, position_scale, damping_scale, integral_scale)
         self.config = load_config() if config is None else dict(config)
         c = self.config
         self.model = model or ArmKinematics(tcp_link=c["tcp_link"])
@@ -68,12 +108,10 @@ class PrecisionController:
                 raise ValueError(f"Negative {key}")
         if np.any(c["kp"] > c["kp_max"]) or np.any(c["kd"] > c["kd_max"]):
             raise ValueError("Unsafe gains")
-        if not 0 < c["torque_fraction"] <= 0.8:
-            raise ValueError("Unsafe torque budget")
-        self.kp = (np.full(7, 80.0) if mode == "pd_baseline" else c["kp"]) * gain_scale
-        self.kd = (np.full(7, 1.5) if mode == "pd_baseline" else c["kd"]) * gain_scale
-        self.ki = c["ki"] * gain_scale
-        self.budget = TAU_MAX * c["torque_fraction"]
+        self.kp = np.minimum(80. * position_scale, c["kp_max"]) if mode == "pd_baseline" else c["kp"] * position_scale
+        self.kd = np.minimum(1.5 * damping_scale, c["kd_max"]) if mode == "pd_baseline" else c["kd"] * damping_scale
+        self.ki = c["ki"] * gain_scale * integral_scale
+        self.budget = torque_budget(c["torque_fraction"])
         self.disturbance = np.zeros(7)
         self.last_ff = None
         self.saturated = np.zeros(7, dtype=bool)
@@ -116,12 +154,13 @@ class PrecisionController:
         if self.last_ff is not None:
             step = c["feedforward_slew_nm_s"] * dt
             ff = np.clip(ff, self.last_ff - step, self.last_ff + step)
-        # Limit FF itself and the estimated complete five-field torque. If PD
-        # alone exhausts the budget, shorten q_des (never hide it in tau_ff).
+        # Limit the complete five-field torque by backing off the active PD term.
         ff = np.clip(ff, -self.budget, self.budget)
         remaining = self.budget - abs(ff)
         bounded_pd = np.clip(pd, -remaining, remaining)
-        safe_q = q_des + (bounded_pd - pd) / np.maximum(self.kp, 1e-12)
+        correction = bounded_pd - pd
+        safe_q = q_des + np.divide(correction, self.kp, out=np.zeros(7), where=self.kp > 0)
+        vel += np.divide(correction, self.kd, out=np.zeros(7), where=(self.kp == 0) & (self.kd > 0))
         self.saturated = abs(pd - bounded_pd) > 1e-10
         self.last_ff = ff.copy()
         return Command(safe_q, vel, self.kp.copy(), self.kd.copy(), ff)
