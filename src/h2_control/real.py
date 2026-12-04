@@ -57,7 +57,9 @@ class CommandGuard:
 
 
 RIGHT_ARM = tuple(range(22, 29))
-HELD_JOINTS = (*range(15, 22), 29, 30)
+LEFT_ARM = tuple(range(15, 22))
+HELD_JOINTS = (*LEFT_ARM, 29, 30)
+HELD_TORQUE_LIMITS = (*(.5 * TAU_MAX), 15., 15.)
 HELD_DEVIATION_RAD = .035
 MAX_PREFLIGHT_DRIFT_RAD = .005
 STANDING_FSM_IDS = {4, 703}
@@ -161,6 +163,8 @@ class RealBackend(LowStateReader):
         self.stop_count = stop_count
         self.guard = CommandGuard(model, config)
         self.hold = None
+        self.hold_tau = dict.fromkeys(HELD_JOINTS, 0.)
+        self.hold_gains = {i: (40., 2.) if i >= 29 else (60., 3.) for i in HELD_JOINTS}
         self.active = False
         self.enabled = False
         self.release_lock = threading.Lock()
@@ -208,7 +212,18 @@ class RealBackend(LowStateReader):
         if np.max(abs(feedback.dq)) > .05 or any(abs(latest.motor_state[i].dq) > .05 for i in HELD_JOINTS):
             raise RuntimeError("Upper body must be stationary before Arm SDK takeover")
 
-        self.hold = dict(zip(HELD_JOINTS, held.values()))
+        hold_tau = {}
+        for i, limit in zip(HELD_JOINTS, HELD_TORQUE_LIMITS):
+            try:
+                tau = float(latest.motor_state[i].tau_est)
+            except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+                raise RuntimeError(f"Unsafe held torque: motor {i} invalid tau_est") from exc
+            if not np.isfinite(tau) or abs(tau) > limit:
+                raise RuntimeError(f"Unsafe held torque: motor {i} tau_est={tau:+.3f} N·m (limit ±{limit:g} N·m)")
+            hold_tau[i] = tau
+
+        self.hold = dict(zip(HELD_JOINTS, held_now.values()))
+        self.hold_tau = hold_tau
         self.guard.previous = current.q.copy()
         scale = float(self.config.get("startup_gain_scale", DEFAULT_REAL_GAIN_SCALE))
         if not 0 < scale <= 1:
@@ -216,6 +231,8 @@ class RealBackend(LowStateReader):
         initial = Command(current.q, np.zeros(7), np.asarray(self.config["kp"]) * scale,
                           np.asarray(self.config["kd"]) * scale, self.model.gravity(current.q))
         self.guard.check(initial, feedback.q)
+        for i, kp, kd in zip(LEFT_ARM, initial.kp, initial.kd):
+            self.hold_gains[i] = float(kp), float(kd)
         check_estop(self.config)
         if self.stop_count():
             raise KeyboardInterrupt("Stopped before Arm SDK takeover")
@@ -241,11 +258,11 @@ class RealBackend(LowStateReader):
             raise RuntimeError("Feedback hard limit")
         if not np.isfinite(feedback.tau_est).all() or np.any(abs(feedback.tau_est) > TAU_MAX * .9):
             raise RuntimeError("Measured torque limit")
-        if self.hold is not None and any(
-            not np.isfinite(state.motor_state[i].q) or abs(state.motor_state[i].q - q) > HELD_DEVIATION_RAD
-            for i, q in self.hold.items()
-        ):
-            raise RuntimeError("Held left arm/head deviated")
+        if self.hold is not None:
+            for i, q in self.hold.items():
+                delta = state.motor_state[i].q - q
+                if not np.isfinite(delta) or abs(delta) > HELD_DEVIATION_RAD:
+                    raise RuntimeError(f"Held left arm/head deviated: motor {i} delta={delta:+.3f} rad")
         return feedback
 
     def observe(self):
@@ -263,9 +280,8 @@ class RealBackend(LowStateReader):
                 m = self.cmd.motor_cmd[i]
                 m.q = q
                 m.dq = 0.
-                m.tau = 0.
-                m.kp = 30. if i >= 29 else 60.
-                m.kd = 1. if i >= 29 else 3.
+                m.tau = self.hold_tau[i]
+                m.kp, m.kd = self.hold_gains[i]
             for j, i in enumerate(RIGHT_ARM):
                 m = self.cmd.motor_cmd[i]
                 m.q = float(command.q[j])

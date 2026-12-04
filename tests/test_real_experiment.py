@@ -25,7 +25,7 @@ from h2_control import diagnostics
 from h2_control.controller import load_config
 from h2_control.experiment import STAGES, read_waypoints
 from h2_control.model import ArmKinematics
-from h2_control.real import HELD_JOINTS, ArmFeedback, held_joint_names
+from h2_control.real import HELD_JOINTS, ArmFeedback, RealBackend, held_joint_names
 from h2_control.real_session import (
     Confirmation, ImmediateRelease, Leg, RealLoop, StopRequest, checked_path,
     execute_real, plan_return, real_geometry, stopping_path,
@@ -47,7 +47,8 @@ class MockUnitree:
         self.home = np.array(home)
         self.q = self.home.copy()
         self.bias = np.zeros(7) if bias is None else np.array(bias)
-        self.held = np.zeros(len(HELD_JOINTS)) if held is None else np.asarray(held)
+        self.held = np.zeros(len(HELD_JOINTS)) if held is None else np.array(held)
+        self.held_tau = dict.fromkeys(HELD_JOINTS, 0.)
         self.dq = np.zeros(7)
         self.tick = 0
         self.clock = 20.
@@ -79,6 +80,7 @@ class MockUnitree:
             motor.q, motor.dq, motor.tau_est = self.q[i], self.dq[i], self.torque[i]
         for index, q in zip(HELD_JOINTS, self.held):
             motors[index].q = q
+            motors[index].tau_est = self.held_tau[index]
         self.on_state(SimpleNamespace(tick=self.tick, motor_state=motors))
 
     def write(self, command):
@@ -190,6 +192,61 @@ class RealExperimentTests(unittest.TestCase):
                 analyze.assert_not_called()
                 self.assertFalse((args.out / diagnostics.REPORT_FILENAME).exists())
                 self.assertFalse((args.out / diagnostics.SUMMARY_FILENAME).exists())
+
+    def test_takeover_holds_left_arm_and_head_with_latest_measured_torque(self):
+        fake = MockUnitree(MEASURED_HOME, held=MEASURED_HELD)
+        fake.install(self.stack)
+        measured = dict(zip(HELD_JOINTS, (.12, 5.559, -.4, 1.8, -.2, .13, -.11, -.882, .08)))
+
+        def prepare(_q, _held):
+            fake.held_tau.update(measured)
+            fake.held[1] += .001
+            fake.refresh()
+
+        backend = RealBackend("eth0", self.arm, self.cfg, prepare=prepare)
+        gains = np.column_stack((np.r_[np.asarray(self.cfg["kp"]) * .5, 40., 40.],
+                                 np.r_[np.asarray(self.cfg["kd"]) * .5, 2., 2.]))
+        sent = []
+
+        def record(_packet):
+            motors = [backend.cmd.motor_cmd[i] for i in HELD_JOINTS]
+            sent.append([(m.q, m.dq, m.tau, m.kp, m.kd) for m in motors])
+
+        fake.on_packet = record
+        with backend:
+            self.assertEqual(backend.hold_tau, measured)
+            self.assertEqual(fake.packets[-1].weight, 1.)
+        self.assert_released(fake)
+        self.assertTrue(any(0. < packet.weight < 1. for packet in fake.packets))
+        expected = np.column_stack((fake.held, np.zeros(len(HELD_JOINTS)), list(measured.values()), gains))
+        np.testing.assert_allclose(sent, np.broadcast_to(expected, (len(sent), *expected.shape)))
+
+    def test_takeover_rejects_invalid_or_over_limit_held_torque(self):
+        for i, torque in ((15, None), (16, np.nan), (16, 30.1), (21, -5.1), (29, -15.1), (30, np.inf)):
+            with self.subTest(motor=i, torque=torque), ExitStack() as sub:
+                fake = MockUnitree(MEASURED_HOME, held=MEASURED_HELD)
+                fake.install(sub)
+                fake.held_tau[i] = torque
+                with self.assertRaisesRegex(RuntimeError, rf"Unsafe held torque: motor {i}\b"):
+                    with RealBackend("eth0", self.arm, self.cfg):
+                        self.fail("Unsafe held torque allowed takeover")
+                fake.client.EnableArmSDK.assert_not_called()
+                fake.publish.Write.assert_not_called()
+
+    def test_held_deviation_error_reports_motor_and_signed_delta(self):
+        backend = RealBackend("eth0", self.arm, self.cfg)
+        backend.hold = dict(zip(HELD_JOINTS, MEASURED_HELD))
+        motors = [SimpleNamespace(q=0., dq=0., tau_est=0.) for _ in range(35)]
+        for i, q in backend.hold.items():
+            motors[i].q = q
+        state = SimpleNamespace(motor_state=motors)
+        for i, delta in ((16, .038), (29, -.039)):
+            with self.subTest(motor=i):
+                motors[i].q = backend.hold[i] + delta
+                with self.assertRaises(RuntimeError) as error:
+                    backend.feedback(state)
+                self.assertEqual(str(error.exception), f"Held left arm/head deviated: motor {i} delta={delta:+.3f} rad")
+                motors[i].q = backend.hold[i]
 
     def test_measured_standing_pose_checks_rp_and_all_24_points_then_returns(self):
         for stages in (("rp",), STAGES):
