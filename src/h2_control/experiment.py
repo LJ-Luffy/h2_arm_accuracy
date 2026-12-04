@@ -174,7 +174,8 @@ def near_target_rebound_m(distances):
 
 
 def path_metrics(trajectory, model, geo, margin_deg=15.0, clearance=0.015, standing=None, *,
-                 optics=None, sample_step_rad=.008):
+                 optics=None, sample_step_rad=.008,
+                 max_com_shift_m=MAX_COM_SHIFT_M, min_support_margin_m=MIN_SUPPORT_MARGIN_M):
     standing = standing or geo.standing
     min_gap = swept_gap = min_limit = min_support = np.inf
     max_shift = 0.
@@ -220,7 +221,7 @@ def path_metrics(trajectory, model, geo, margin_deg=15.0, clearance=0.015, stand
         raise ValueError(f"Path violates soft limit: {min_limit:.2f}°")
     if swept_gap < clearance:
         raise ValueError(f"Path clearance insufficient: sampled {min_gap * 1000:.1f} mm, bound {swept_gap * 1000:.1f} mm")
-    if max_shift + com_guard >= MAX_COM_SHIFT_M or min_support - com_guard < MIN_SUPPORT_MARGIN_M:
+    if max_shift + com_guard >= max_com_shift_m or min_support - com_guard < min_support_margin_m:
         raise ValueError(f"Path violates standing CoM bounds: shift {max_shift * 1000:.2f} mm, "
                          f"support {min_support * 1000:.2f} mm")
     return dict(

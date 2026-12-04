@@ -12,6 +12,9 @@ WORKCELL_MIN_M = np.array([.035, -.46, -.28])
 WORKCELL_MAX_M = np.array([.46, -.06, .28])
 MAX_COM_SHIFT_M = .020
 MIN_SUPPORT_MARGIN_M = .060
+REAL_MAX_COM_SHIFT_M = .030
+REAL_MIN_SUPPORT_FLOOR_M = .040
+REAL_SUPPORT_ENTRY_SLACK_M = .005
 BENCH_HEIGHT_M = .85
 BENCH_XY_M = np.array([[.30, -.56], [.82, .22]])
 BENCH_THICKNESS_M = .025
@@ -41,7 +44,7 @@ def bench_box(torso_height):
 
 
 class StandingGeometry:
-    def __init__(self, arm, hand_mass_scale=1.0, *, held_positions=None):
+    def __init__(self, arm, hand_mass_scale=1.0, *, held_positions=None, reference_q=None):
         if not np.isfinite(hand_mass_scale) or hand_mass_scale <= 0:
             raise ValueError("Hand mass scale must be positive")
         self.arm = arm
@@ -73,6 +76,8 @@ class StandingGeometry:
         if held_positions:
             static_mass, held_center, _ = arm.tree.aggregate("pelvis", held_positions)
             self.static_moment += static_mass * (torso[:3, :3].T @ (held_center - center))
+        if reference_q is not None:
+            self.zero_com = self.com(reference_q)
 
     def moment(self, frames):
         centers = np.einsum("nij,nj->ni", frames[:, :3, :3], self.moving_com) + frames[:, :3, 3]

@@ -23,7 +23,10 @@ from .experiment import STAGES, path_metrics, settling_time, writer
 from .geometry import SafetyGeometry
 from .model import MODEL, ROOT, TAU_MAX
 from .real import RealBackend, check_estop
-from .standing import MAX_COM_SHIFT_M, MIN_SUPPORT_MARGIN_M, StandingGeometry
+from .standing import (
+    MIN_SUPPORT_MARGIN_M, REAL_MAX_COM_SHIFT_M, REAL_MIN_SUPPORT_FLOOR_M, REAL_SUPPORT_ENTRY_SLACK_M,
+    StandingGeometry,
+)
 from .trajectory import MinimumJerk, plan_approach
 
 FK_COLUMNS = (
@@ -41,13 +44,15 @@ def control_interface(interface=None):
     return interface
 
 
-def real_geometry(arm, held):
-    return SafetyGeometry(arm, held_positions=held), StandingGeometry(arm, 1.2, held_positions=held)
+def real_geometry(arm, held, reference_q=None):
+    return (SafetyGeometry(arm, held_positions=held, reference_q=reference_q),
+            StandingGeometry(arm, 1.2, held_positions=held, reference_q=reference_q))
 
 
 def checked_path(path, arm, geo, heavy, cfg, margin=None):
     limit = cfg["soft_margin_deg"] if margin is None else margin
-    return path_metrics(path, arm, geo, limit, cfg["clearance_m"], heavy)
+    return path_metrics(path, arm, geo, limit, cfg["clearance_m"], heavy,
+                        max_com_shift_m=cfg["max_com_shift_m"], min_support_margin_m=cfg["min_support_margin_m"])
 
 
 @dataclass(frozen=True)
@@ -243,8 +248,9 @@ class RealLoop:
         frames = self.controller.model.frames(feedback.q)[0]
         for load in (self.geo.standing, self.heavy):
             _, _, shift, support = load.metrics(feedback.q, frames)
-            if shift >= MAX_COM_SHIFT_M or support < MIN_SUPPORT_MARGIN_M:
-                raise RuntimeError("Measured whole-body CoM outside standing bounds")
+            if shift >= self.cfg["max_com_shift_m"] or support < self.cfg["min_support_margin_m"]:
+                raise RuntimeError(f"Measured whole-body CoM outside standing bounds: shift {shift * 1000:.2f} mm, "
+                                   f"support {support * 1000:.2f} mm")
         if self.geo.clearance(feedback.q, frames) < self.cfg["clearance_m"]:
             raise RuntimeError("Measured arm clearance below the configured minimum")
         command = self.controller.update(feedback.q, feedback.dq, qd, vd, self.period)
@@ -420,12 +426,20 @@ def execute_real(args, arm, cfg, initial, make_legs):
     setup = {}
 
     def prepare(q, held):
-        geo, heavy = real_geometry(arm, held)
+        geo, heavy = real_geometry(arm, held, reference_q=q)
+        entry_support = min(geo.standing.metrics(q)[3], heavy.metrics(q)[3])
+        if entry_support < REAL_MIN_SUPPORT_FLOOR_M:
+            raise RuntimeError(f"Takeover support margin {entry_support * 1000:.2f} mm below "
+                               f"{REAL_MIN_SUPPORT_FLOOR_M * 1000:g} mm")
+        cfg["max_com_shift_m"] = REAL_MAX_COM_SHIFT_M
+        cfg["min_support_margin_m"] = min(MIN_SUPPORT_MARGIN_M, entry_support - REAL_SUPPORT_ENTRY_SLACK_M)
         margin = min(cfg["soft_margin_deg"], arm.limit_margin_deg(q))
         legs = make_legs(q, geo, heavy, cfg, margin)
         setup.update(geo=geo, heavy=heavy, legs=legs)
         metadata = dict(controller=args.controller, gain_scale=args.gain_scale, control_hz=cfg["control_hz"],
                         settle_s=settle, window_s=window, dwell_s=settle + window, q_home_rad=q.tolist(),
+                        entry_support_margin_m=entry_support, max_com_shift_m=cfg["max_com_shift_m"],
+                        min_support_margin_m=cfg["min_support_margin_m"],
                         arm_model_sha256=sha256(MODEL.read_bytes()).hexdigest())
         (out / "real_run.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 

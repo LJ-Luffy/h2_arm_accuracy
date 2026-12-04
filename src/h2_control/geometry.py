@@ -94,7 +94,7 @@ def ray_box(camera, point, box):
 
 
 class SafetyGeometry:
-    def __init__(self, arm, held_positions=None):
+    def __init__(self, arm, held_positions=None, *, reference_q=None):
         self.arm = arm
         tree = arm.tree
         P = tree.poses("pelvis", held_positions)[0]
@@ -112,7 +112,7 @@ class SafetyGeometry:
                 for box in self._boxes(name, base @ P[name]):
                     self.static.append(box)
                     self.body_names.append(name)
-        self.standing = StandingGeometry(arm, held_positions=held_positions)
+        self.standing = StandingGeometry(arm, held_positions=held_positions, reference_q=reference_q)
         self.static.append(bench_box(self.standing.torso_height_m))
         self.body_names.append("lab_bench_top")
         self.optical_surfaces = {}

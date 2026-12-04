@@ -23,11 +23,18 @@ import run_experiment
 from h2_accuracy.io_utils import sampling_window
 from h2_control import diagnostics
 from h2_control.controller import load_config
-from h2_control.experiment import read_waypoints
+from h2_control.experiment import STAGES, read_waypoints
 from h2_control.model import ArmKinematics
-from h2_control.real_session import (Confirmation, ImmediateRelease, Leg,
-                                     execute_real, plan_return, stopping_path)
+from h2_control.real import HELD_JOINTS, ArmFeedback, held_joint_names
+from h2_control.real_session import (
+    Confirmation, ImmediateRelease, Leg, RealLoop, StopRequest, checked_path,
+    execute_real, plan_return, real_geometry, stopping_path,
+)
 from h2_control.trajectory import plan_approach
+
+MEASURED_HOME = np.deg2rad([7.76, -18.10, 12.72, 73., -1.40, .40, .46])
+MEASURED_HELD = np.deg2rad([7.27, 17.94, -12.38, 73.44, .89, .28, -.93, 1.21, -.26])
+LOW_SUPPORT_POSE = np.deg2rad([40., -25., 0., 95., 0., 0., 0.])
 
 
 def csv_rows(path):
@@ -36,10 +43,11 @@ def csv_rows(path):
 
 
 class MockUnitree:
-    def __init__(self, home, bias=None):
+    def __init__(self, home, bias=None, *, held=None):
         self.home = np.array(home)
         self.q = self.home.copy()
         self.bias = np.zeros(7) if bias is None else np.array(bias)
+        self.held = np.zeros(len(HELD_JOINTS)) if held is None else np.asarray(held)
         self.dq = np.zeros(7)
         self.tick = 0
         self.clock = 20.
@@ -69,6 +77,8 @@ class MockUnitree:
         motors = [SimpleNamespace(q=0., dq=0., tau_est=0.) for _ in range(35)]
         for i, motor in enumerate(motors[22:29]):
             motor.q, motor.dq, motor.tau_est = self.q[i], self.dq[i], self.torque[i]
+        for index, q in zip(HELD_JOINTS, self.held):
+            motors[index].q = q
         self.on_state(SimpleNamespace(tick=self.tick, motor_state=motors))
 
     def write(self, command):
@@ -152,7 +162,7 @@ class RealExperimentTests(unittest.TestCase):
         self.assertEqual(fake.packets[0].weight, 0.)
         self.assertEqual(fake.packets[-1].weight, 0.)
         if at_home:
-            np.testing.assert_allclose(fake.packets[-1].q, self.initial, atol=1e-12)
+            np.testing.assert_allclose(fake.packets[-1].q, fake.home, atol=1e-12)
         self.assertEqual(fake.sub.Close.call_count, 1)
 
     def test_startup_checks_skip_diagnostics_when_no_telemetry_was_recorded(self):
@@ -180,6 +190,68 @@ class RealExperimentTests(unittest.TestCase):
                 analyze.assert_not_called()
                 self.assertFalse((args.out / diagnostics.REPORT_FILENAME).exists())
                 self.assertFalse((args.out / diagnostics.SUMMARY_FILENAME).exists())
+
+    def test_measured_standing_pose_checks_rp_and_all_24_points_then_returns(self):
+        for stages in (("rp",), STAGES):
+            with self.subTest(stages=stages), ExitStack() as sub:
+                fake = MockUnitree(MEASURED_HOME, held=MEASURED_HELD)
+                fake.install(sub)
+                out = self.folder / ("rp" if stages == ("rp",) else "all")
+                if stages == ("rp",):
+                    confirm = sub.enter_context(patch("h2_control.real_session.Confirmation"))
+                    poller = confirm.return_value.__enter__.return_value
+                    poller.poll.return_value = ""
+                    cli = ROOT / "scripts" / "check_real_rp.py"
+                    sub.enter_context(patch.object(sys, "argv", [str(cli), "--confirm", "--out", str(out)]))
+                    runpy.run_path(str(cli), run_name="__main__")
+                    self.assertEqual(poller.begin.call_count, 2)
+                else:
+                    run_experiment.main(["--mode", "real", "--stage", "all", "--repeats", "1", "--out", str(out)])
+
+                rows = csv_rows(out / "fk_errors.csv")
+                self.assertEqual([(row["stage"], row["point_id"]) for row in rows],
+                                 [(stage, point["point_id"]) for stage in stages for point in self.data[stage]])
+                session = json.loads((out / "real_run.json").read_text())
+                np.testing.assert_array_equal(session["q_home_rad"], MEASURED_HOME)
+                self.assertAlmostEqual(session["entry_support_margin_m"] * 1000, 55.06, places=2)
+                self.assertAlmostEqual(session["min_support_margin_m"] * 1000, 50.06, places=2)
+                self.assertEqual(session["max_com_shift_m"], .030)
+                self.assertTrue(any(row["stage"] == "return" and row["point_id"] == "home"
+                                    for row in csv_rows(out / "telemetry.csv")))
+                self.assert_released(fake)
+
+    def test_takeover_below_support_floor_cannot_enable_arm_sdk(self):
+        fake = MockUnitree(LOW_SUPPORT_POSE, held=MEASURED_HELD)
+        transport = fake.install(self.stack)
+        with self.assertRaisesRegex(RuntimeError, "Takeover support margin .* below 40 mm"):
+            self.run_small_experiment(self.config())
+        transport.ChannelPublisher.assert_not_called()
+        fake.client.EnableArmSDK.assert_not_called()
+        self.assertFalse(fake.packets)
+
+    def test_real_path_and_feedback_reject_excess_shift_or_low_support(self):
+        # A different entry pose has enough support to take over, but K13 is too far from its CoM.
+        home = np.deg2rad([20., -25., 0., 85., 0., 0., 0.])
+        held = dict(zip(held_joint_names(self.arm), MEASURED_HELD))
+        geo, heavy = real_geometry(self.arm, held, reference_q=home)
+        entry_support = min(geo.standing.metrics(home)[3], heavy.metrics(home)[3])
+        self.assertGreater(entry_support, .040)
+        cfg = {**self.cfg, "max_com_shift_m": .030, "min_support_margin_m": entry_support - .005}
+        robot = Mock(last_write=0., q_home=home)
+        loop = RealLoop(robot, SimpleNamespace(model=self.arm), Mock(), geo, heavy, cfg, StopRequest())
+        k13 = np.array(next(row["q_target_rad"] for row in self.data["calib"] if row["point_id"] == "K13"))
+        zeros = np.zeros(7)
+        for reason, q in (("support", LOW_SUPPORT_POSE), ("shift", k13)):
+            with self.subTest(reason=reason):
+                _, _, shift, support = heavy.metrics(q)
+                self.assertEqual(shift >= cfg["max_com_shift_m"], reason == "shift")
+                self.assertEqual(support < cfg["min_support_margin_m"], reason == "support")
+                with self.assertRaisesRegex(ValueError, "Path violates standing CoM bounds"):
+                    checked_path(plan_approach(home, q, cfg), self.arm, geo, heavy, cfg)
+                robot.feedback.return_value = ArmFeedback(q, zeros, zeros)
+                with self.assertRaisesRegex(RuntimeError, "Measured whole-body CoM outside standing bounds"):
+                    loop.send(0., ("calib", "K13", 1), "hold", q, zeros)
+        robot.send.assert_not_called()
 
     def test_normal_home_fade_and_fk_feedback_window(self):
         fake = MockUnitree(self.initial, bias=[.0003, 0., 0., 0., 0., 0., 0.])
