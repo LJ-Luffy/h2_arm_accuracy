@@ -152,16 +152,6 @@ class LowStateReader:
             self.subscriber.Close()
             self.subscriber = None
 
-    def __enter__(self):
-        try:
-            return self.connect()
-        except BaseException:
-            self.close()
-            raise
-
-    def __exit__(self, *args):
-        self.close()
-
 
 class RealBackend(LowStateReader):
     def __init__(self, interface, model, config, prepare=None, ramp_log=None, stop_count=lambda: 0):
@@ -399,7 +389,7 @@ class RealBackend(LowStateReader):
     def __exit__(self, exc_type, exc, traceback):
         if exc is not None and not isinstance(exc, KeyboardInterrupt):
             self.fault = self.fault or str(exc)
-        super().__exit__(exc_type, exc, traceback)
+        self.close()
 
     def __enter__(self):
         try:

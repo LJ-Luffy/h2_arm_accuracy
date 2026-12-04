@@ -19,13 +19,13 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
-import check_real
 import run_experiment
 from h2_accuracy.io_utils import sampling_window
+from h2_control import diagnostics
 from h2_control.controller import load_config
 from h2_control.experiment import read_waypoints
 from h2_control.model import ArmKinematics
-from h2_control.real_session import (Confirmation, ImmediateRelease, Leg, TELEMETRY_COLUMNS,
+from h2_control.real_session import (Confirmation, ImmediateRelease, Leg,
                                      execute_real, plan_return, stopping_path)
 from h2_control.trajectory import plan_approach
 
@@ -155,50 +155,45 @@ class RealExperimentTests(unittest.TestCase):
             np.testing.assert_allclose(fake.packets[-1].q, self.initial, atol=1e-12)
         self.assertEqual(fake.sub.Close.call_count, 1)
 
-    def test_status_reads_without_publisher_or_arm_enable(self):
-        fake = MockUnitree(self.initial)
-        transport = fake.install(self.stack)
-        check_real.main(["status"])
-        fake.interface.assert_called_once_with(0, "eth0")
-        fake.client.GetFsmId.assert_called_once_with()
-        fake.client.EnableArmSDK.assert_not_called()
-        fake.client.DisableArmSDK.assert_not_called()
-        transport.ChannelPublisher.assert_not_called()
-        text = self.output.getvalue()
-        for expected in ("FSM 703", "实测−模型", "TCP 在 torso_link", "head_yaw_joint", "过渡到 initial_q 通过"):
-            self.assertIn(expected, text)
-
-    def test_probe_hold_only_and_micro_step(self):
-        for hold in (True, False):
-            with self.subTest(hold_only=hold), ExitStack() as sub:
-                folder = self.folder / str(hold)
+    def test_startup_checks_skip_diagnostics_when_no_telemetry_was_recorded(self):
+        for failure, expected in (("fsm", "Unsupported/unreadable H2 FSM"),
+                                  ("moving", "Upper body must be stationary"),
+                                  ("torque", "Measured torque limit")):
+            with self.subTest(failure=failure), ExitStack() as sub:
                 fake = MockUnitree(self.initial)
+                if failure == "fsm":
+                    fake.client.GetFsmId.return_value = (0, 10)
+                elif failure == "moving":
+                    fake.dq[3] = .08
+                else:
+                    fake.torque[-1] = 10.
                 fake.install(sub)
-                arguments = ["probe", "--out", str(folder)] + (["--hold-only"] if hold else [])
-                check_real.main(arguments)
-                self.assert_released(fake)
-                index = np.array([m.q for m in fake.packets]) - self.initial
-                np.testing.assert_allclose(index[:, [0, 1, 2, 4, 5, 6]], 0., atol=1e-12)
-                self.assertAlmostEqual(float(index[:, 3].max()), 0. if hold else .03)
-                rows = csv_rows(folder / "telemetry.csv")
-                self.assertEqual({r["point_id"] for r in rows if r["stage"] == "probe"},
-                                 {"hold"} if hold else {"hold", "J4_out", "J4_back"})
-                initial_hold = [r for r in rows if r["point_id"] == "hold"]
-                self.assertEqual(len(initial_hold), 300 if hold else 200)
-                self.assertEqual(json.loads((folder / "real_run.json").read_text())["gain_scale"], .35)
-
-    def test_probe_refuses_unsafe_step_before_enable(self):
-        fake = MockUnitree(self.initial)
-        transport = fake.install(self.stack)
-        with self.assertRaises(SystemExit):
-            check_real.main(["probe", "--step-rad", ".08", "--out", str(self.folder)])
-        fake.client.EnableArmSDK.assert_not_called()
-        transport.ChannelPublisher.assert_not_called()
+                analyze = sub.enter_context(patch.object(diagnostics, "analyze"))
+                args = self.config()
+                args.out = self.folder / failure
+                with self.assertRaisesRegex(RuntimeError, expected):
+                    self.run_small_experiment(args)
+                fake.client.EnableArmSDK.assert_not_called()
+                fake.client.DisableArmSDK.assert_not_called()
+                self.assertFalse(fake.packets)
+                self.assertEqual(csv_rows(args.out / "telemetry.csv"), [])
+                analyze.assert_not_called()
+                self.assertFalse((args.out / diagnostics.REPORT_FILENAME).exists())
+                self.assertFalse((args.out / diagnostics.SUMMARY_FILENAME).exists())
 
     def test_normal_home_fade_and_fk_feedback_window(self):
         fake = MockUnitree(self.initial, bias=[.0003, 0., 0., 0., 0., 0., 0.])
         fake.install(self.stack)
-        row, = self.run_small_experiment(self.config())
+        analyze = diagnostics.analyze
+
+        def analyze_after_release(directory):
+            fake.client.DisableArmSDK.assert_called_once_with()
+            self.assertEqual(csv_rows(directory / "telemetry.csv")[-1]["phase"], "ramp_out")
+            return analyze(directory)
+
+        with patch.object(diagnostics, "analyze", side_effect=analyze_after_release) as report:
+            row, = self.run_small_experiment(self.config())
+        report.assert_called_once_with(self.folder)
         target = self.initial + np.eye(7)[3] * .08
         expected = self.arm.fk(target + fake.bias)[:3, 3] - self.arm.fk(target)[:3, 3]
         np.testing.assert_allclose([row[f"fk_d{a}_mm"] for a in "xyz"], expected * 1000, atol=1e-9)
@@ -218,6 +213,13 @@ class RealExperimentTests(unittest.TestCase):
         fade = [r for r in logs if r["phase"] == "ramp_out"]
         self.assertAlmostEqual(float(fade[-1]["time_s"]) - float(fade[0]["time_s"]), 2., places=5)
         self.assertTrue(any(r["stage"] == "return" and r["phase"] == "move" for r in logs))
+        tuning = json.loads((self.folder / diagnostics.SUMMARY_FILENAME).read_text())
+        visit, = tuning["visits"]
+        self.assertEqual(visit["window_frames"], row["n_frames"])
+        self.assertAlmostEqual(visit["steady_tcp_mean_mm"], row["fk_position_error_mm"])
+        self.assertIn("调参建议", (self.folder / diagnostics.REPORT_FILENAME).read_text())
+        lines = [line for line in self.output.getvalue().splitlines() if "调参" in line]
+        self.assertEqual(lines, [f"调参报告已保存至 {self.folder / diagnostics.REPORT_FILENAME}"])
 
     def test_single_ctrl_c_in_motion_brakes_then_returns(self):
         fake = MockUnitree(self.initial)
@@ -240,6 +242,33 @@ class RealExperimentTests(unittest.TestCase):
         self.assertAlmostEqual(float(brake[0]["q_des4"]), stop[0].q[3])
         self.assertAlmostEqual(float(brake[0]["dq_des4"]), stop[0].dq[3])
         self.assertEqual(float(brake[-1]["dq_des4"]), 0.)
+        tuning = json.loads((self.folder / diagnostics.SUMMARY_FILENAME).read_text())
+        visit, = tuning["visits"]
+        self.assertEqual((visit["stage"], visit["point_id"], visit["window_frames"]), ("rp", "A", 0))
+        self.assertTrue((self.folder / diagnostics.REPORT_FILENAME).is_file())
+
+    def test_stop_during_entry_transfer_reports_available_telemetry(self):
+        fake = MockUnitree(self.initial)
+        fake.install(self.stack)
+        interrupted = []
+
+        def stop_during_transfer(packet):
+            if not interrupted and packet.q[3] > self.initial[3] + .01:
+                interrupted.append(packet)
+                signal.raise_signal(signal.SIGTERM)
+
+        def make_legs(q, geo, heavy, cfg, margin):
+            path = plan_approach(q, q + np.eye(7)[3] * .08, cfg)
+            return [Leg("transfer", "initial", 0, path, 2.)]
+
+        fake.on_packet = stop_during_transfer
+        self.assertEqual(execute_real(self.config(), self.arm, self.cfg, self.initial, make_legs), [])
+        self.assertEqual(len(interrupted), 1)
+        self.assert_released(fake)
+        tuning = json.loads((self.folder / diagnostics.SUMMARY_FILENAME).read_text())
+        self.assertEqual(tuning["visits"], [])
+        self.assertAlmostEqual(tuning["joints"][-1]["peak_torque_percent"], 9.)
+        self.assertIn("整段力矩见上表", (self.folder / diagnostics.REPORT_FILENAME).read_text())
 
     def test_confirm_keeps_100_hz_hold_then_q_returns_home(self):
         fake = MockUnitree(self.initial)
@@ -308,6 +337,24 @@ class RealExperimentTests(unittest.TestCase):
                 if args.estop_file.exists():
                     args.estop_file.unlink()
 
+    def test_diagnostic_failure_preserves_original_motion_fault(self):
+        fake = MockUnitree(self.initial)
+        fake.install(self.stack)
+        args = self.config()
+
+        def request_estop(packet):
+            if packet.dq[3] > 0. and packet.q[3] > self.initial[3] + .01:
+                args.estop_file.touch()
+
+        fake.on_packet = request_estop
+        with patch.object(diagnostics, "analyze", side_effect=OSError("磁盘写入失败")) as analyze, \
+                patch.object(sys, "stderr", new_callable=io.StringIO) as notices:
+            with self.assertRaisesRegex(RuntimeError, "External stop requested"):
+                self.run_small_experiment(args)
+        self.assert_released(fake, at_home=False)
+        analyze.assert_called_once_with(self.folder)
+        self.assertIn("调参报告生成失败", notices.getvalue())
+
     def test_return_uses_checked_initial_if_direct_fails(self):
         current = self.initial + np.eye(7)[0] * .05
         home = self.initial + np.eye(7)[3] * .05
@@ -368,7 +415,7 @@ class RealExperimentTests(unittest.TestCase):
         delta = np.eye(7)[3] * .0002
         with dst.open("w", newline="") as stream:
             writer = csv.writer(stream)
-            writer.writerow(TELEMETRY_COLUMNS.split(","))
+            writer.writerow(diagnostics.TELEMETRY_COLUMNS.split(","))
             for i in range(260):
                 t = i / 100
                 moving = i < 60
@@ -378,9 +425,8 @@ class RealExperimentTests(unittest.TestCase):
                 writer.writerow([t, "calib", "K01", 1, "move" if moving else "hold",
                                  *q, *np.zeros(7), *q_des, *np.zeros(7), *(g + .2), *(g + .6)])
         (self.folder / "events.csv").write_text("time_s,stage,point_id,trial,event\n0.6,calib,K01,1,arrived\n")
-        check_real.main(["analyze", str(self.folder)])
-        result = json.loads((self.folder / "real_tuning_summary.json").read_text())
-        self.assertTrue((self.folder / "real_tuning_report.md").is_file())
+        result = diagnostics.analyze(self.folder)
+        self.assertEqual(result, json.loads((self.folder / diagnostics.SUMMARY_FILENAME).read_text()))
         axis = result["joints"][3]
         self.assertAlmostEqual(axis["static_tau_est_minus_g_nm"], .6)
         self.assertAlmostEqual(axis["static_tau_ff_minus_g_nm"], .2)
@@ -389,7 +435,21 @@ class RealExperimentTests(unittest.TestCase):
         self.assertEqual(visit["window_frames"], 100)
         self.assertAlmostEqual(visit["steady_tcp_mean_mm"], np.linalg.norm(
             self.arm.fk(target - delta)[:3, 3] - self.arm.fk(target)[:3, 3]) * 1000)
-        self.assertIn("调参建议", self.output.getvalue())
+        self.assertIn("调参建议", (self.folder / diagnostics.REPORT_FILENAME).read_text())
+        self.assertEqual(self.output.getvalue(), "")
+
+    def test_analyze_single_frame_reports_torque_without_steady_metrics(self):
+        zeros = np.zeros(7)
+        with (self.folder / "telemetry.csv").open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(diagnostics.TELEMETRY_COLUMNS.split(","))
+            writer.writerow([0., "rp", "A", 1, "hold",
+                             *self.initial, *zeros, *self.initial, *zeros, *zeros, *np.ones(7)])
+        result = diagnostics.analyze(self.folder)
+        visit, = result["visits"]
+        self.assertEqual(visit["window_frames"], 0)
+        self.assertIsNone(visit["tcp_settling_s"])
+        self.assertAlmostEqual(result["joints"][-1]["peak_torque_percent"], 10.)
 
 
 if __name__ == "__main__":

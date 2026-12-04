@@ -17,6 +17,7 @@ import yaml
 from scipy.spatial.transform import Rotation
 
 from h2_accuracy.io_utils import sampling_window
+from . import diagnostics
 from .controller import PrecisionController
 from .experiment import STAGES, path_metrics, settling_time, writer
 from .geometry import SafetyGeometry
@@ -25,11 +26,6 @@ from .real import RealBackend, check_estop
 from .standing import MAX_COM_SHIFT_M, MIN_SUPPORT_MARGIN_M, StandingGeometry
 from .trajectory import MinimumJerk, plan_approach
 
-TCP_BAND_MM = .05
-TELEMETRY_AXES = ("q", "dq", "q_des", "dq_des", "tau_ff", "tau_est")
-TELEMETRY_COLUMNS = "time_s,stage,point_id,trial,phase," + ",".join(
-    f"{axis}{i}" for axis in TELEMETRY_AXES for i in range(1, 8)
-)
 FK_COLUMNS = (
     "time_s,stage,point_id,trial,n_frames,fk_dx_mm,fk_dy_mm,fk_dz_mm,fk_position_error_mm,"
     "fk_orientation_error_deg,max_steady_joint_error_deg,settling_s,peak_torque_percent"
@@ -145,12 +141,13 @@ class Confirmation:
 class TelemetryLog:
     def __init__(self, stack, folder):
         self.origin = time.time() - time.monotonic()
-        self.telemetry = writer(stack, folder / "telemetry.csv", TELEMETRY_COLUMNS)
+        self.telemetry = writer(stack, folder / "telemetry.csv", diagnostics.TELEMETRY_COLUMNS)
         self.joints = writer(stack, folder / "joints.csv", "time_s,q1,q2,q3,q4,q5,q6,q7")
         self.events = writer(stack, folder / "events.csv", "time_s,stage,point_id,trial,event")
         self.fk = writer(stack, folder / "fk_errors.csv", ",".join(FK_COLUMNS))
         self.lock = threading.Lock()
         self.last_time = -np.inf
+        self.frames_written = 0
 
     def sample(self, now, label, phase, feedback, qd, vd, ff):
         with self.lock:
@@ -160,6 +157,7 @@ class TelemetryLog:
             stamp = self.origin + now
             self.telemetry.writerow([stamp, *label, phase, *feedback.q, *feedback.dq,
                                     *qd, *vd, *ff, *feedback.tau_est])
+            self.frames_written += 1
             self.joints.writerow([stamp, *feedback.q])
 
     def ramp(self, now, phase, feedback, command):
@@ -301,7 +299,7 @@ class RealLoop:
             fk_position_error_mm=float(np.mean(np.linalg.norm(positions, axis=1))),
             fk_orientation_error_deg=float(np.rad2deg(np.mean(angles))),
             max_steady_joint_error_deg=float(np.rad2deg(max(joints))),
-            settling_s=settling_time(np.asarray(times), np.asarray(errors), TCP_BAND_MM),
+            settling_s=settling_time(np.asarray(times), np.asarray(errors), diagnostics.TCP_BAND_MM),
             peak_torque_percent=float(np.max(peak / TAU_MAX) * 100),
         )
 
@@ -413,7 +411,8 @@ def execute_real(args, arm, cfg, initial, make_legs):
     controller = PrecisionController(args.controller, cfg, arm, args.gain_scale)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    names = ("telemetry.csv", "events.csv", "joints.csv", "fk_errors.csv", "real_run.json")
+    names = ("telemetry.csv", "events.csv", "joints.csv", "fk_errors.csv", "real_run.json",
+             diagnostics.REPORT_FILENAME, diagnostics.SUMMARY_FILENAME)
     if any((out / name).exists() for name in names):
         raise FileExistsError(f"{out} 已有实机日志，请用 --out 指定新目录")
     settle, window = sampling_window(cfg)
@@ -431,6 +430,7 @@ def execute_real(args, arm, cfg, initial, make_legs):
         (out / "real_run.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
     rows = []
+    log = None
     try:
         with stop_signals(stop), ExitStack() as stack:
             confirmation = stack.enter_context(Confirmation(sys.stdin)) if getattr(args, "confirm", False) else None
@@ -456,4 +456,12 @@ def execute_real(args, arm, cfg, initial, make_legs):
                 loop.return_home(initial)
     finally:
         print_fk_summary(rows)
+        # The SDK has been released and the telemetry files are closed.
+        if log is not None and log.frames_written:
+            try:
+                diagnostics.analyze(out)
+            except Exception as exc:
+                print(f"调参报告生成失败 · {exc}", file=sys.stderr, flush=True)
+            else:
+                print(f"调参报告已保存至 {out / diagnostics.REPORT_FILENAME}", flush=True)
     return rows

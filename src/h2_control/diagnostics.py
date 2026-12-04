@@ -11,10 +11,16 @@ import numpy as np
 from h2_accuracy.io_utils import read_events, sampling_window
 from .experiment import settling_time
 from .model import MODEL, ArmKinematics, TAU_MAX
-from .real_session import TELEMETRY_AXES, TELEMETRY_COLUMNS, TCP_BAND_MM
 
 JOINT_BAND_RAD = .001
+TCP_BAND_MM = .05
 STATIC_SPEED_RAD_S = .02
+TELEMETRY_AXES = ("q", "dq", "q_des", "dq_des", "tau_ff", "tau_est")
+TELEMETRY_COLUMNS = "time_s,stage,point_id,trial,phase," + ",".join(
+    f"{axis}{i}" for axis in TELEMETRY_AXES for i in range(1, 8)
+)
+REPORT_FILENAME = "real_tuning_report.md"
+SUMMARY_FILENAME = "real_tuning_summary.json"
 
 
 def load_telemetry(path):
@@ -23,8 +29,8 @@ def load_telemetry(path):
         if not set(TELEMETRY_COLUMNS.split(",")) <= set(reader.fieldnames or []):
             raise ValueError("telemetry.csv 缺少实机遥测列")
         records = list(reader)
-    if len(records) < 2:
-        raise ValueError("telemetry.csv 至少需要两帧")
+    if not records:
+        raise ValueError("telemetry.csv 没有遥测帧")
     labels = [(row["stage"], row["point_id"], int(row["trial"])) for row in records]
     phase = np.array([row["phase"] for row in records])
     time = np.array([float(row["time_s"]) for row in records])
@@ -74,7 +80,7 @@ def recommendations(joints, visits, settle, load_fit):
         if peak >= 60:
             advice.append(f"{name} 峰值力矩为 URDF 峰值的 {peak:.1f}%。先降低增益或速度，复查负载与线缆。")
         elif overshoot > .002 or p2p > .002:
-            advice.append(f"{name} 有过冲或稳态抖动。检查间隙和摩擦，单独小幅增加 kd，必要时降低 kp 或 ki，再做探针。")
+            advice.append(f"{name} 有过冲或稳态抖动。检查间隙和摩擦，单独小幅增加 kd，必要时降低 kp 或 ki，再复测同一阶段。")
         elif tracking > .01:
             advice.append(f"{name} 运动跟踪偏差超过 0.01 rad 且力矩有余量。可先降低规划速度，或小幅提高 kp 后复测。")
         if residual > max(.2, .03 * TAU_MAX[joint["joint"] - 1]) or integral > .3:
@@ -89,9 +95,9 @@ def recommendations(joints, visits, settle, load_fit):
     late = [v for v in completed if any(s is None or s > settle for s in v["settling_s"])]
     if late:
         advice.append(f"{len(late)}/{len(completed)} 次在等待 {settle:g} s 后仍未稳定进入 ±0.001 rad。"
-                      "若误差仍在衰减，可试着延长 --dwell-s 并复测；持续静差先检查负载、kp/ki。")
+                      "误差仍在衰减时，可延长 --dwell-s 再复测。出现持续静差时，先检查负载和 kp/ki。")
     elif not completed:
-        advice.append("未取得完整稳态窗。增加保持时间并检查反馈记录。")
+        advice.append("本次稳态数据不足。复测同一阶段并取得完整窗口后，再评估停留时间和增益。")
     if completed and not late and any(v["has_motion"] for v in completed) and all(
         j["max_motion_tracking_rad"] is None or (
             j["peak_torque_percent"] < 40 and j["max_motion_tracking_rad"] <= .01
@@ -99,13 +105,14 @@ def recommendations(joints, visits, settle, load_fit):
         ) for j in joints
     ):
         advice.append("动作和保持均有力矩余量。现场确认夹具、站姿和线缆后，可将 --gain-scale 提高 0.05，"
-                      "先复做同一探针，再逐阶段验证。")
+                      "先用 --points 复测少量代表点，再逐阶段验证。")
     else:
-        advice.append("完成原地保持与微动复测，确认跟踪、过冲及力矩余量后再提高 --gain-scale。")
+        advice.append("复测同一阶段，确认跟踪、过冲及力矩余量后再提高 --gain-scale。")
     return advice
 
 
 def analyze(directory):
+    """Write tuning reports from saved telemetry, including partial runs."""
     folder = Path(directory)
     metadata = folder / "real_run.json"
     info = json.loads(metadata.read_text(encoding="utf-8")) if metadata.is_file() else None
@@ -127,7 +134,7 @@ def analyze(directory):
     motion_tracking = np.max(abs(data["q_des"][moving_all] - data["q"][moving_all]), axis=0).tolist() if moving_all.any() else [None] * 7
     motion_peak = (100 * np.max(abs(data["tau_est"][moving_all]), axis=0) / TAU_MAX).tolist() if moving_all.any() else [None] * 7
     peak = 100 * np.max(abs(data["tau_est"]), axis=0) / TAU_MAX
-    period = float(np.median(np.diff(stamps)))
+    period = float(np.median(np.diff(stamps))) if stamps.size > 1 else .01
     visits = []
     gravity_means, integral_means, static_refs = [], [], []
     for label, group in groupby(range(len(labels)), key=labels.__getitem__):
@@ -142,7 +149,7 @@ def analyze(directory):
                    overshoot_rad=[None] * 7, steady_peak_to_peak_rad=[None] * 7,
                    steady_tcp_mean_mm=None, steady_tcp_max_mm=None)
         visits.append(row)
-        if not holding.size:
+        if holding.size < 2:
             continue
         t = stamps[holding] - event_times.get(label, stamps[holding[0]])
         goal = data["q_des"][holding[-1]]
@@ -176,8 +183,6 @@ def analyze(directory):
             static_refs.append(data["q"][indices].mean(axis=0))
             row.update(static_frames=int(indices.size), tau_est_minus_g_nm=est.tolist(),
                        tau_ff_minus_g_nm=integral.tolist())
-    if not visits:
-        raise ValueError("遥测中没有可诊断的走位或原地保持段")
 
     def axis_max(field, axis):
         values = [v[field][axis] for v in visits if v[field][axis] is not None]
@@ -202,11 +207,9 @@ def analyze(directory):
     advice = recommendations(joints, visits, settle, fit)
     result = dict(settle_s=settle, window_s=window, joint_error_band_rad=JOINT_BAND_RAD, tcp_error_band_mm=TCP_BAND_MM,
                   joints=joints, visits=visits, neck_load_fit=fit, recommendations=advice)
-    (folder / "real_tuning_summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
-                                                     encoding="utf-8")
-    report = format_report(result)
-    (folder / "real_tuning_report.md").write_text(report, encoding="utf-8")
-    print(report, end="")
+    (folder / SUMMARY_FILENAME).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                                           encoding="utf-8")
+    (folder / REPORT_FILENAME).write_text(format_report(result), encoding="utf-8")
     return result
 
 
@@ -229,11 +232,14 @@ def format_report(result):
             ("unsettled_visits", 0), ("steady_peak_to_peak_rad", 5),
         )]
         lines.append(f"| J{j['joint']} | " + " | ".join(fields) + " |")
-    lines.extend(["", "## 各次到位的 FK 估计", "",
-                  "| 阶段 | 点 | 次数 | 窗内帧数 | TCP 平均误差 mm | TCP 最大误差 mm | TCP 收敛 s |",
-                  "|---|---|---:|---:|---:|---:|---:|"])
-    for v in result["visits"]:
-        lines.append(f"| {v['stage']} | {v['point_id']} | {v['trial']} | {v['window_frames']} | "
-                     f"{val(v['steady_tcp_mean_mm'])} | {val(v['steady_tcp_max_mm'])} | {val(v['tcp_settling_s'])} |")
+    if result["visits"]:
+        lines.extend(["", "## 各次走位的 FK 估计", "",
+                      "| 阶段 | 点 | 试次 | 窗内帧数 | TCP 平均误差 mm | TCP 最大误差 mm | TCP 收敛 s |",
+                      "|---|---|---:|---:|---:|---:|---:|"])
+        for v in result["visits"]:
+            lines.append(f"| {v['stage']} | {v['point_id']} | {v['trial']} | {v['window_frames']} | "
+                         f"{val(v['steady_tcp_mean_mm'])} | {val(v['steady_tcp_max_mm'])} | {val(v['tcp_settling_s'])} |")
+    else:
+        lines.extend(["", "本次只有接管、过渡或归位记录，整段力矩见上表。"])
     lines.extend(["", "## 调参建议", "", *[f"- {x}" for x in result["recommendations"]], ""])
     return "\n".join(lines)

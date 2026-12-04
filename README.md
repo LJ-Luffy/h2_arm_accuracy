@@ -84,31 +84,29 @@ python3 scripts/tools/fetch_wuji_hand2.py
 
 操作电脑接入实验室 Wi-Fi，从项目根目录同步到 PC2。实机运行需要 Python 3、NumPy、SciPy、PyYAML 和支持 H2 的宇树 Python SDK。PC2 默认从 `eth0` 向 PC1 收发运控数据，可用 `--interface` 覆盖。[实机控制与归位细节](docs/手臂控制与选点说明.md#实机无线操作)
 
-1. 机器人可断电时先离线预检。运行 `python3 scripts/run_experiment.py --mode real --dry-run` 核对点位和路径。
-2. 上电后、Arm SDK 接管前，可用 `python3 scripts/check_real.py status` 只读检查站立 FSM、关节、力矩和过渡净空。
-3. 首次接管可用 `python3 scripts/check_real.py probe --hold-only` 低增益原地保持。确认稳定后，去掉 `--hold-only` 可做默认 J4 的 0.03 rad 往返。
-4. 按下列命令分阶段单次检查。用 `python3 scripts/check_real.py analyze data/real_check/rp` 可离线诊断，末尾目录换成对应日志。
-5. 单次走位和 Motive 球影通过检查后分阶段正式采集，各录一个 Take。
+1. **分阶段单次检查。** 启动时自动预检点位和路径，接管前检查站立 FSM、关节静止与力矩。每点打印 FK 误差，核对球影后按回车。运行结束后汇总 FK 误差，保存 `telemetry.csv`、`fk_errors.csv` 和 `real_tuning_report.md`。
 
-```bash
-# 单次检查 A–C，核对 FK 和球影后按回车
-python3 scripts/check_real_rp.py --confirm
-# 单次检查 K01–K18
-python3 scripts/check_real_calib.py --confirm
-# 单次检查 D–F
-python3 scripts/check_real_ap.py --confirm
+   ```bash
+   # 单次检查 A–C
+   python3 scripts/check_real_rp.py --confirm
+   # 单次检查 K01–K18
+   python3 scripts/check_real_calib.py --confirm
+   # 单次检查 D–F
+   python3 scripts/check_real_ap.py --confirm
+   ```
 
-# 正式 RP，各点 20 次
-python3 scripts/run_experiment.py --mode real --stage rp --out data/raw/rp
-# 正式标定，各点一次
-python3 scripts/run_experiment.py --mode real --stage calib --out data/raw/calib
-# 正式 AP，各点 20 次
-python3 scripts/run_experiment.py --mode real --stage ap --out data/raw/ap
-```
+2. **分阶段正式采集。** 单次走位和 Motive 球影通过检查后，每阶段各录一个 Take。
 
-三支检查脚本默认使用 **50% 增益、50% 规划速度**，可加 `--dry-run`、`--points A B`、`--dwell-s 2.5`、`--estop-file /tmp/h2_arm_stop` 或 `--out`。默认停留 **2.0 s**，临时延长停留会把 1.0 s 取窗移到末尾。输出含 `events.csv`、`joints.csv`、`telemetry.csv` 和 `fk_errors.csv`，分析结果保存在该次日志目录。
+   ```bash
+   # 正式 RP，各点 20 次
+   python3 scripts/run_experiment.py --mode real --stage rp --out data/raw/rp
+   # 正式标定，各点一次
+   python3 scripts/run_experiment.py --mode real --stage calib --out data/raw/calib
+   # 正式 AP，各点 20 次
+   python3 scripts/run_experiment.py --mode real --stage ap --out data/raw/ap
+   ```
 
-**按一次 Ctrl+C、收到一次 SIGTERM 或逐点确认时输入 `q`**，程序先刹停，再按预检路径回到接管前姿态，稳住后平滑释放。**再次按 Ctrl+C** 会中止归位并就地释放。急停文件、反馈或看门狗故障同样触发就地释放。运行前核对脚位、台面、线缆和现场硬件急停。
+**按一次 Ctrl+C、收到一次 SIGTERM 或逐点确认时输入 `q`**，程序先刹停，再按预检路径回到接管前姿态，稳住后平滑释放。**再次按 Ctrl+C** 会立即中止归位并原地释放。急停文件、反馈或看门狗故障同样触发原地释放。运行前核对脚位、台面、线缆和现场硬件急停。
 
 <details>
 <summary>同步项目和回传日志</summary>
