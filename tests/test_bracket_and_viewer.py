@@ -21,6 +21,8 @@ class BracketOfflineTests(unittest.TestCase):
     def test_original_bytes(self):
         for k,name in [('wrist_clamp','right_wrist_yaw_link_01_clamp.STEP'),('marker_holder','laser_ball_acctachment.STEP')]:
             self.assertEqual(hashlib.sha256((ROOT/'models/bracket'/name).read_bytes()).hexdigest(),CAD['parts'][k]['sha256'])
+        self.assertEqual(CAD['parts']['marker_holder']['sha256'],
+                         '5187e43c4537d5ecedb04ee2a35cc8862aecf7bb19625f620d64ab39c5e92db6')
 
     def test_whole_robot_datum_and_registration(self):
         base=URDFTree(ROOT/'models/h2/H2.urdf').poses('pelvis')[0]['right_wrist_yaw_link']
@@ -46,18 +48,31 @@ class BracketOfflineTests(unittest.TestCase):
 
     def test_sphere_center_formula_and_rb_origin(self):
         cfg=yaml.safe_load((ROOT/'config/mount_and_markers.yaml').read_text())['bracket'];T=np.array(CAD['T_wrist_holder'])
-        centers=[]
-        for m in CAD['markers'].values():
+        self.assertEqual(cfg['marker_diameter_mm'], 15.0)
+        self.assertEqual(cfg['marker_mass_kg'], .002)
+        seats = {'M1': [-26, 15, -6], 'M2': [-26, 15, 28],
+                 'M3': [26, 15, -6], 'M4': [26, 45, 6]}
+        centers = {}
+        for name, m in CAD['markers'].items():
+            np.testing.assert_allclose(m['seat_holder_mm'], seats[name], atol=1e-10)
             h=cfg['marker_base_height_mm']+cfg['marker_diameter_mm']/2+cfg['marker_center_correction_mm']
             p=(np.array(m['seat_holder_mm'])+h*np.array(m['axis_holder']))*.001
             expected=T[:3,:3]@p+T[:3,3]
-            np.testing.assert_allclose(expected,m['center_wrist_m'],atol=1e-14);centers.append(expected)
+            np.testing.assert_allclose(expected,m['center_wrist_m'],atol=1e-14)
+            centers[name] = expected
+        edge_lengths = {'M1-M2': 34, 'M1-M3': 52, 'M1-M4': np.sqrt(3748), 'M2-M3': np.sqrt(3860),
+                        'M2-M4': np.sqrt(4088), 'M3-M4': np.sqrt(1044)}
+        self.assertEqual(CAD['pair_distances_mm'].keys(), edge_lengths.keys())
+        for pair, expected in edge_lengths.items():
+            left, right = pair.split('-')
+            self.assertAlmostEqual(1000 * np.linalg.norm(centers[left] - centers[right]), expected)
+            self.assertAlmostEqual(CAD['pair_distances_mm'][pair], expected)
         _,offset=read_offset(ROOT/'config/mount_and_markers.yaml')
-        np.testing.assert_allclose(offset[:3,3],np.mean(centers,0),atol=1e-14)
-        self.assertTrue(np.all(np.array(centers)[:, 1] < 0))
-        self.assertGreater(np.linalg.svd(centers-np.mean(centers,0),compute_uv=False)[-1],.009)
-        self.assertEqual(len(set(round(d,5) for d in CAD['pair_distances_mm'].values())),6)
-        np.testing.assert_allclose(sorted(CAD['pair_distances_mm'].values()),sorted([40,55,np.sqrt(4150),np.sqrt(4625),np.sqrt(4550),np.sqrt(1125)]),atol=1e-10)
+        points = np.array(list(centers.values()))
+        np.testing.assert_allclose(offset[:3,3],points.mean(0),atol=1e-14)
+        np.testing.assert_array_equal(offset[:3,:3], np.eye(3))
+        self.assertTrue(np.all(points[:, 1] < 0))
+        self.assertGreater(np.linalg.svd(points - points.mean(0), compute_uv=False)[-1], .009)
 
     def test_mass_properties_in_both_urdfs(self):
         for filename in ('H2_wuji_hand2.urdf','H2_wuji_hand2_rigid.urdf'):
@@ -69,12 +84,22 @@ class BracketOfflineTests(unittest.TestCase):
                 np.testing.assert_allclose(I,p['inertia_com_kg_m2'],atol=1e-14)
                 self.assertTrue((np.linalg.eigvalsh(I)>0).all())
             self.assertAlmostEqual(tree.aggregate('right_wrist_yaw_link')[0] - tree.inertias['right_wrist_yaw_link'][0],
-                                   .7290046256732903, places=12)
+                                   .7364205433621871, places=12)
+            for name in CAD['markers']:
+                link = 'marker_' + name
+                for tag in ('visual', 'collision'):
+                    self.assertEqual(float(tree.links[link].find(f'{tag}/geometry/sphere').get('radius')), .0075)
+                mass, center, inertia = tree.inertias[link]
+                self.assertEqual(mass, .002)
+                np.testing.assert_array_equal(center, np.zeros(3))
+                np.testing.assert_allclose(inertia, np.eye(3) * .4 * .002 * .0075**2, rtol=0, atol=1e-15)
         self.assertEqual(CAD['selected_mount'], 'negative_y_rear_center')
         self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_wrist_mm'], 3)
         self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_neck_mm'], 17)
         self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_hand_mm'], 28)
+        self.assertGreater(CAD['clearance_lower_bounds_mm']['holder_to_cable_exits_mm'], 29)
         self.assertLess(CAD['brep_mating_check']['common_volume_mm3'], 1e-6)
+        self.assertLess(CAD['brep_mating_check']['surface_distance_mm'], 1e-6)
 
     def test_batched_clearance_against_scalar_sat(self):
         from h2_control.model import ArmKinematics
@@ -152,5 +177,19 @@ class ViewerTests(unittest.TestCase):
         for name,p in CAD['markers'].items():
             expected=T[:3,:3]@p['center_wrist_m']+T[:3,3]
             np.testing.assert_allclose(d.xpos[m.body('marker_'+name).id],expected,atol=1e-12)
+
+    def test_sphere_geometry_and_inertia_in_both_mujoco_scenes(self):
+        import mujoco
+
+        for filename in ('h2_arm_sim.xml', 'h2_arm_visual.xml'):
+            model = mujoco.MjModel.from_xml_path(str(ROOT / 'models/assembled' / filename))
+            for name, marker in CAD['markers'].items():
+                body = model.body('marker_' + name)
+                geom = model.geom('marker_' + name + '_sphere')
+                self.assertEqual(geom.type[0], mujoco.mjtGeom.mjGEOM_SPHERE)
+                self.assertEqual(geom.size[0], .0075)
+                self.assertEqual(body.mass[0], .002)
+                np.testing.assert_allclose(body.inertia, np.full(3, .4 * .002 * .0075**2), atol=1e-15)
+                np.testing.assert_allclose(body.pos, marker['center_wrist_m'], atol=1e-12)
 
 if __name__=='__main__':unittest.main()

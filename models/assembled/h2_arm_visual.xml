@@ -365,25 +365,25 @@
                             <geom type="mesh" mesh="wrist_clamp" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.12 0.35 0.57 1" />
                           </body>
                           <body name="marker_holder" pos="0 0 0" quat="1 0 0 0">
-                            <inertial mass="0.013897229578057656" pos="0.035362411071443667 -0.041725283868888588 0.00056251101124453777" fullinertia="3.7899512397369148e-06 4.0518529227317351e-06 1.5220348403318776e-06 -1.9097685685557828e-07 3.0599376585247164e-07 -2.9049321963060505e-07" />
-                            <geom name="marker_holder_collision" type="box" pos="0.024535333702654604 -0.055687057968956719 0.00014407652472143984" size="0.022504144382968053 0.022502215256263992 0.030086554121202487" group="3" rgba="0.88 0.44 0.13 1" />
+                            <inertial mass="0.017313147266954394" pos="0.034937507464337762 -0.044105429385768599 -0.00078254687913952362" fullinertia="5.9972878250541046e-06 5.6154177529429667e-06 2.4481390247323735e-06 -3.0749535619168754e-07 3.1144198009759251e-07 -9.7226135286520115e-07" />
+                            <geom name="marker_holder_collision" type="box" pos="0.026028966735114088 -0.055688406176306965 0.00013772360867085089" size="0.021010511350508569 0.022503563463614245 0.030080201205151896" group="3" rgba="0.88 0.44 0.13 1" />
                             <geom type="mesh" mesh="marker_holder" pos="0 0 0" quat="1 0 0 0" contype="0" conaffinity="0" group="1" rgba="0.88 0.44 0.13 1" />
                           </body>
-                          <body name="marker_M1" pos="0.0445286574041436 -0.052950677607954369 0.027559124334626553" quat="1 0 0 0">
-                            <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
-                            <geom name="marker_M1_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                          <body name="marker_M1" pos="0.043019857233457172 -0.055699328299139733 0.02606549070391825" quat="1 0 0 0">
+                            <inertial mass="0.002" pos="0 0 0" fullinertia="4.4999999999999999e-08 4.4999999999999999e-08 4.4999999999999999e-08 0 0 0" />
+                            <geom name="marker_M1_sphere" type="sphere" size="0.0074999999999999997" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
                           </body>
-                          <body name="marker_M2" pos="0.0045290321783963486 -0.052914877038648382 0.027728535429308913" quat="1 0 0 0">
-                            <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
-                            <geom name="marker_M2_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                          <body name="marker_M2" pos="0.0090201757915720042 -0.055668897815229643 0.026209490134398255" quat="1 0 0 0">
+                            <inertial mass="0.002" pos="0 0 0" fullinertia="4.4999999999999999e-08 4.4999999999999999e-08 4.4999999999999999e-08 0 0 0" />
+                            <geom name="marker_M2_sphere" type="sphere" size="0.0074999999999999997" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
                           </body>
-                          <body name="marker_M3" pos="0.044295717242255492 -0.05295046912124076 -0.027440382379866034" quat="1 0 0 0">
-                            <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
-                            <geom name="marker_M3_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                          <body name="marker_M3" pos="0.042799622898581149 -0.05569913118442868 -0.02593404291705656" quat="1 0 0 0">
+                            <inertial mass="0.002" pos="0 0 0" fullinertia="4.4999999999999999e-08 4.4999999999999999e-08 4.4999999999999999e-08 0 0 0" />
+                            <geom name="marker_M3_sphere" type="sphere" size="0.0074999999999999997" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
                           </body>
-                          <body name="marker_M4" pos="0.029269007114801775 -0.082937031891775925 -0.027376853219360141" quat="1 0 0 0">
-                            <inertial mass="0.001" pos="0 0 0" fullinertia="9.0250000000000014e-09 9.0250000000000014e-09 9.0250000000000014e-09 0 0 0" />
-                            <geom name="marker_M4_sphere" type="sphere" size="0.0047499999999999999" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
+                          <body name="marker_M4" pos="0.030772884663058477 -0.08568837899766181 -0.025883219588651842" quat="1 0 0 0">
+                            <inertial mass="0.002" pos="0 0 0" fullinertia="4.4999999999999999e-08 4.4999999999999999e-08 4.4999999999999999e-08 0 0 0" />
+                            <geom name="marker_M4_sphere" type="sphere" size="0.0074999999999999997" rgba="0.95 0.98 0.72 1" material="reflective_ball" />
                           </body>
                         </body>
                       </body>

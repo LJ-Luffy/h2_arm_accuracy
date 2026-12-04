@@ -40,7 +40,7 @@ GENERATED = '# 以下球心和偏移由 scripts/tools/parse_bracket_cad.py 按 S
 FILES = {'wrist_clamp': 'right_wrist_yaw_link_01_clamp.STEP',
          'marker_holder': 'laser_ball_acctachment.STEP'}
 HASHES = {'wrist_clamp':'d8ebd646f04805af8a79f7df02a3a1e7ef84a1d83b8a79d1cbe2aa6cc7d741ac',
-          'marker_holder':'ee71a3f9fba123bc1cf8fc46d654baa5c807069ca48f27910b06091f7f8a1164'}
+          'marker_holder':'5187e43c4537d5ecedb04ee2a35cc8862aecf7bb19625f620d64ab39c5e92db6'}
 
 def coord(p): return np.array(p.Coord())
 def apply(T, p): return np.asarray(p) @ T[:3,:3].T + T[:3,3]

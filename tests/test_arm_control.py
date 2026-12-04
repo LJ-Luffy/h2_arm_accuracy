@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from h2_accuracy.kinematics import ArmModel
 from h2_control.model import ArmKinematics, MODEL, TAU_MAX
-from h2_control.geometry import SafetyGeometry, box_gap, load_optics, marker_projection, ray_box
+from h2_control.geometry import (
+    MIN_CAMERA_SEPARATION_DIAMETERS, SafetyGeometry, box_gap, load_optics, marker_projection, ray_box,
+)
 from h2_control.ik import solve_ik
 from h2_control.trajectory import MinimumJerk, plan_approach
 from h2_control.controller import PrecisionController, load_config
@@ -180,6 +182,13 @@ class PlanningTests(unittest.TestCase):
 
     def test_point_geometric_and_camera_constraints(self):
         offset, cameras, markers = load_optics()
+        np.testing.assert_array_equal(self.geo.marker_radii, np.full(4, .0075))
+        limits = self.points["selection_criteria"]
+        self.assertEqual(limits["nominal_marker_diameter_mm"], 15.0)
+        self.assertEqual(limits["min_camera_2d_sep_diameters"], MIN_CAMERA_SEPARATION_DIAMETERS)
+        self.assertEqual(MIN_CAMERA_SEPARATION_DIAMETERS, 1.35)
+        self.assertAlmostEqual(limits["min_camera_2d_center_sep_equivalent_mm"], 20.25)
+        self.assertAlmostEqual(limits["min_camera_2d_edge_gap_equivalent_mm"], 5.25)
         points = sum((self.points[k] for k in ("rp", "calib", "ap")), [])
         xyz = np.array([p["target_position_m"] for p in points])
         height = xyz[:, 2] + self.geo.standing.torso_height_m
@@ -204,9 +213,16 @@ class PlanningTests(unittest.TestCase):
                 self.assertGreaterEqual(normal[2], 0)
                 self.assertLessEqual(normal[1], -.15)
                 self.assertTrue(acceptable_observation(quality))
+                self.assertLessEqual(max(quality["camera_incidence_deg"]), 60.)
+                self.assertGreaterEqual(min(quality["camera_2d_sep_diameters"]), 1.35)
                 for metric, value in quality.items():
                     np.testing.assert_allclose(p[metric], value, atol=1e-12)
         self.assertEqual(visible_rays, 384)
+        separation = min(p["min_camera_2d_sep_diameters"] for p in points)
+        report = self.points["geometry"]
+        self.assertAlmostEqual(report["min_camera_2d_sep_diameters"], separation)
+        self.assertAlmostEqual(report["min_camera_2d_center_sep_equivalent_mm"], 15. * separation)
+        self.assertAlmostEqual(report["min_camera_2d_edge_gap_equivalent_mm"], 15. * (separation - 1.))
 
     def test_rp_ap_orientation_diversity_matches_fk(self):
         for stage in ("rp", "ap"):

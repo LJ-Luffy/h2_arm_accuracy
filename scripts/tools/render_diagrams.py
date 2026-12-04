@@ -419,7 +419,7 @@ def fixtures(output, assembly):
     cut = neck_data()
     model, data = scene(list(direct_parts(fixtures=True, hand=False)), seal=cut["h2_face_center_wrist_m"])
     fig = sheet("手背中间四孔与四球支架",
-                "−Y 侧安置  ·  支架朝手腕后方  ·  拧紧高亮的中间四孔")
+                f"名义 Ø{assembly['marker_diameter_mm']:g} mm 反光球  ·  支架朝手腕后方  ·  中间四孔固定")
     centers = np.array([row["center_wrist_m"] for row in assembly["markers"].values()])
     views = [("手背正视", 90, 0), ("侧视", 135, 11), ("俯视", 91, -89), ("立体", 112, -28)]
     for k, (title, az, el) in enumerate(views):
@@ -436,7 +436,8 @@ def fixtures(output, assembly):
             callout(ax, project, [.015, -.049, .012], "朝后（−X）", (.03, .18), color="#a5551e")
     rect = card(fig, (.517, .312, .445, .523), "夹具孔轴放大 · 四层孔组成上、中、下三组")
     hole_detail(fig, (rect[0], rect[1], .333, rect[3]), assembly)
-    fig.text(.804, .766, "夹具 Ø3.6 mm\n支架 Ø3.4 mm", fontsize=11, color=MUTED, va="top")
+    fig.text(.794, .766, "夹具 Ø3.6 mm\n支架 Ø3.4 / Ø6 mm\n球座 Ø2.4 / Ø4.3 mm",
+             fontsize=11, color=MUTED, va="top")
     fig.text(.804, .415, "相邻两层为一组\n上下组各借用一层中间孔", fontsize=10, color=MUTED)
     _ = card(fig, (.041, .067, .921, .217))
     fig.text(.056, .261, "球心坐标（TCP 系，mm）", weight="bold", fontsize=12)
@@ -540,9 +541,11 @@ def spatial_poses(output, points):
     _ = card(fig, (.621, .070, .341, .230), "24 点与路径")
     ylines = (.240, .201, .161, .122)
     low, high = geometry["ground_height_range_m"]
+    path = points["paths"]["sim"]
     metrics = (f"TCP 离地     {low:.3f}–{high:.3f} m",
                f"点位加重后最大 ΔCoM     {geometry['max_com_shift_with_20pct_hand_mm']:.2f} mm",
-               f"加重轨迹偏移上界     {points['paths']['sim']['maximum_path_com_shift_bound_mm']:.2f} mm",
+               f"路径 ΔCoM 上界 {path['maximum_path_com_shift_bound_mm']:.2f} mm"
+               f"  ·  支撑下界 {path['minimum_path_support_margin_bound_mm']:.2f} mm",
                f"四机四球视线     {geometry['visible_point_ray_checks']}/384 条")
     for y, line in zip(ylines, metrics):
         fig.text(.636, y, line, fontsize=11.5)
@@ -566,7 +569,7 @@ def trajectory_plot(output, results):
     summary = json.loads((results / "summary.json").read_text())
     raw = np.genfromtxt(results / "trace.csv", names=True, delimiter=",")
     time = raw["time_after_arrival_s"]
-    v = np.array([raw[f"ref_v{i}_rad_s"] for i in range(1, 8)])
+    v = np.abs([raw[f"ref_v{i}_rad_s"] for i in range(1, 8)])
     settle, dwell = run["settle_s"], run["dwell_s"]
     fig = sheet("单段平滑进近与到位采样",
                 "MuJoCo 受扰动闭环  ·  D → E 第 1 次进近  ·  0 s 为轨迹到位事件")
@@ -583,13 +586,13 @@ def trajectory_plot(output, results):
     ax.legend(loc="upper center", bbox_to_anchor=(.55, -.26), ncol=2, fontsize=10,
               borderaxespad=0, frameon=False)
 
-    card(fig, (.041, .075, .576, .335), "七轴指令速度与实际合速度")
+    card(fig, (.041, .075, .576, .335), "七轴指令速率与实际合速度")
     ax = fig.add_axes([.100, .172, .494, .184])
     timeline(ax, settle, dwell)
     for i, (line, color) in enumerate(zip(v, JOINT_COLORS), 1):
         ax.plot(time, line, c=color, lw=1.35, label=f"J{i}")
     ax.plot(time, raw["measured_speed_rad_s"], c=INK, ls=":", lw=1.45, label="实际合速度")
-    ax.set(xlim=(time[0], dwell), ylabel="速度（rad/s）", xlabel="相对到位时间（s）")
+    ax.set(xlim=(time[0], dwell), ylabel="速率（rad/s）", xlabel="相对到位时间（s）")
     ax.grid(alpha=.62)
     ax.legend(loc="upper center", bbox_to_anchor=(.50, -.32), ncol=8, fontsize=9,
               borderaxespad=0, frameon=False, handlelength=1.25, columnspacing=.85)
@@ -628,7 +631,9 @@ def preview(output, points):
     playback = Playback("rp", repeats=1)
     model, data = playback.plant.model, playback.plant.data
     dt = model.opt.timestep
-    fig = sheet("MuJoCo 闭环仿真预览", "重复定位 A–C 到位姿态  ·  局部画面采用同一观察方向")
+    diameter = points["selection_criteria"]["nominal_marker_diameter_mm"]
+    fig = sheet("MuJoCo 闭环仿真预览",
+                f"重复定位 A–C 到位姿态  ·  Ø{diameter:g} mm 反光球  ·  局部画面采用同一观察方向")
     blue, gold = "#a7e7ff", "#ffd28e"
     for i, row in enumerate(points["rp"]):
         playback.advance(playback.move_ticks * dt + playback.settle_s)
@@ -647,9 +652,9 @@ def preview(output, points):
         ax, project = inset(fig, rect, model, data,
                             camera(center + R @ [.097, -.028, 0.], .44, 119, -16),
                             normalize_background=False)
-        start = center + R @ [.052, -.035, 0.]
+        start = center + R @ [.109, -.034, 0.]
         for direction, color in ((normal, blue), (R[:, 0], gold)):
-            ax.annotate("", project(start + direction * .10), project(start),
+            ax.annotate("", project(start + direction * .075), project(start),
                         arrowprops=dict(arrowstyle="-|>", color=color, lw=1.65, shrinkA=0, shrinkB=0))
         if i < len(points["rp"]) - 1:
             playback.advance((playback.total_ticks - playback.visit_tick) * dt)
@@ -726,7 +731,7 @@ def waypoint_bounds(output, points):
     for i, (lo, hi) in enumerate(bounds[4:], 4):
         fig.text(.055 + (i - 4) * .115, .292, f"J{i + 1} {JOINT_NAMES[i]}  {lo:+d}° 至 {hi:+d}°",
                  fontsize=9.1)
-    fig.text(.055, .257, f"手背 −Y_tcp 向右上 · Z ≥ {limits['min_back_of_hand_z']:g}，"
+    fig.text(.055, .258, f"手背可朝右或朝上，掌心不得朝天 · Z ≥ {limits['min_back_of_hand_z']:g}，"
              f"Y ≤ {limits['max_back_of_hand_y']:g}", color=MUTED, fontsize=9.8)
     columns = (.105, .178, .273, .344)
     for x, label in zip(columns, ("总姿态最小", "手背夹角范围", "手指最小", "仰角跨度")):
@@ -745,12 +750,13 @@ def waypoint_bounds(output, points):
              f" · 手指 ≥{gates['min_pair_finger_direction_deg']:g}°",
              color=MUTED, fontsize=9)
 
-    card(fig, (.437, .063, .525, .361), "每个到位姿态的四机最差值")
-    for rect, key, threshold, label, span in (
+    diameter = limits["nominal_marker_diameter_mm"]
+    card(fig, (.437, .063, .525, .361), f"Ø{diameter:g} mm 四球 · 各点四机最差值")
+    for rect, key, threshold, label, padding in (
         ([.477, .173, .205, .173], "max_camera_incidence_deg",
-         limits["max_camera_incidence_deg"], "最大入射角（°）", (25, 65)),
+         limits["max_camera_incidence_deg"], "最大入射角（°）", 4.),
         ([.728, .173, .212, .173], "min_camera_2d_sep_diameters",
-         limits["min_camera_2d_sep_diameters"], "最小球距 / 表观球径", (1.85, 3.05)),
+         limits["min_camera_2d_sep_diameters"], "最小球距 / 表观球径", .05),
     ):
         ax = fig.add_axes(rect)
         ax.set_axisbelow(True)
@@ -762,14 +768,21 @@ def waypoint_bounds(output, points):
             ax.scatter(np.arange(start, start + len(group)), [row[key] for row in group],
                        c=color, marker=shape, s=29, ec="white", lw=.4, zorder=3)
             start += len(group)
-        ax.set(xlim=(-.7, 23.7), ylim=span, xticks=[1, 11.5, 22], xticklabels=["RP", "标定", "AP"],
+        values = [row[key] for row in rows] + [threshold]
+        ax.set(xlim=(-.7, 23.7), ylim=(min(values) - padding, max(values) + padding),
+               xticks=[1, 11.5, 22], xticklabels=["RP", "标定", "AP"],
                ylabel=label)
         ax.tick_params(axis="both", labelsize=9, length=2)
-    fig.text(.453, .120, f"四机 384/384 条视线  ·  每台入射角 ≤ {limits['max_camera_incidence_deg']:g}°"
-             f"  ·  四球间距 ≥ {limits['min_camera_2d_sep_diameters']:.1f} 倍球径", color=MUTED, fontsize=10)
-    fig.text(.453, .084, f"标定位置条件数 {geometry['calibration_condition_number']:.2f}"
-             f"  ·  点位净空 ≥ {geometry['min_clearance_mm']:.1f} mm"
-             f"  ·  双脚支撑裕度 ≥ {geometry['min_support_margin_mm']:.1f} mm", color=MUTED, fontsize=10)
+    checked = geometry["visible_point_ray_checks"]
+    fig.text(.453, .128, f"四机视线 {checked}/{len(rows) * 16} 条  ·  最差入射角 "
+             f"{geometry['max_camera_incidence_deg']:.2f}°（上限 {limits['max_camera_incidence_deg']:g}°）",
+             color=MUTED, fontsize=10)
+    fig.text(.453, .104, f"最小投影间距 {geometry['min_camera_2d_sep_diameters']:.3f} 倍球径"
+             f"  ·  门槛 {limits['min_camera_2d_sep_diameters']:.2f} 倍，等效边缘净隙 "
+             f"≥ {limits['min_camera_2d_edge_gap_equivalent_mm']:.2f} mm", color=MUTED, fontsize=10)
+    fig.text(.453, .080, f"标定位置条件数 {geometry['calibration_condition_number']:.2f}"
+             f"  ·  最小净空 {geometry['min_clearance_mm']:.1f} mm"
+             f"  ·  最小双脚支撑裕度 {geometry['min_support_margin_mm']:.1f} mm", color=MUTED, fontsize=10)
     save(fig, output, 7)
 
 

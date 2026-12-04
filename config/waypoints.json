@@ -40,10 +40,10 @@
         0.22
       ]
     ],
-    "mass_kg": 75.8976036956733,
+    "mass_kg": 75.90501961336219,
     "zero_com_xy_m": [
-      0.025621733999111652,
-      0.0007549607774884847
+      0.025647082806656535,
+      0.0007311351490414463
     ],
     "support_polygon_xy_m": [
       [
@@ -967,7 +967,7 @@
     "min_back_of_hand_z": 0.0,
     "max_back_of_hand_y": -0.15,
     "max_camera_incidence_deg": 60.0,
-    "min_camera_2d_sep_diameters": 2.0,
+    "min_camera_2d_sep_diameters": 1.35,
     "camera_names": [
       "C1",
       "C2",
@@ -975,7 +975,7 @@
       "C4"
     ],
     "visible_markers_per_camera": 4,
-    "nominal_marker_diameter_mm": 9.5,
+    "nominal_marker_diameter_mm": 15.0,
     "rp_ap_orientation_lower_bounds_deg": {
       "min_pair_orientation_deg": 45.0,
       "min_pair_back_of_hand_deg": 20.0,
@@ -1025,7 +1025,9 @@
       ]
     ],
     "calibration_points_per_band": 6,
-    "max_calibration_position_condition_number": 2.2
+    "max_calibration_position_condition_number": 2.2,
+    "min_camera_2d_center_sep_equivalent_mm": 20.25,
+    "min_camera_2d_edge_gap_equivalent_mm": 5.250000000000002
   },
   "geometry": {
     "span_m": [
@@ -1045,7 +1047,7 @@
     ],
     "calibration_condition_number": 2.1736526728663006,
     "wrist_angle_span_deg": [
-      57.040411760249164,
+      57.04041176024916,
       27.128953708456564,
       42.480752762964244
     ],
@@ -1055,211 +1057,213 @@
       1.0584565723862547,
       1.434248664168004
     ],
-    "min_support_margin_mm": 65.38612420431049,
-    "max_com_shift_mm": 15.533968737903693,
-    "max_com_shift_with_20pct_hand_mm": 16.048016887463543,
-    "min_support_margin_with_20pct_hand_mm": 65.54268653507371,
-    "max_camera_incidence_deg": 58.692139550815135,
-    "min_camera_2d_sep_diameters": 2.000847048071129,
+    "min_support_margin_mm": 65.39285946892464,
+    "max_com_shift_mm": 15.5586793470226,
+    "max_com_shift_with_20pct_hand_mm": 16.072678782348603,
+    "min_support_margin_with_20pct_hand_mm": 65.54939473011565,
+    "max_camera_incidence_deg": 53.563163003031455,
+    "min_camera_2d_sep_diameters": 1.3720830985851613,
+    "min_camera_2d_center_sep_equivalent_mm": 20.58124647877742,
+    "min_camera_2d_edge_gap_equivalent_mm": 5.58124647877742,
     "visible_point_ray_checks": 384,
-    "rp_orientation": {
-      "pairs": [
-        {
-          "point_a": "A",
-          "point_b": "B",
-          "orientation_deg": 50.07260312785104,
-          "back_of_hand_deg": 38.81893840748722,
-          "finger_direction_deg": 46.556332310860476
-        },
-        {
-          "point_a": "A",
-          "point_b": "C",
-          "orientation_deg": 107.3177054707948,
-          "back_of_hand_deg": 50.94209366596316,
-          "finger_direction_deg": 95.94143205051337
-        },
-        {
-          "point_a": "B",
-          "point_b": "C",
-          "orientation_deg": 63.525968083678514,
-          "back_of_hand_deg": 37.86687106046691,
-          "finger_direction_deg": 49.7562187870292
-        }
-      ],
-      "min_pair_orientation_deg": 50.07260312785104,
-      "min_pair_back_of_hand_deg": 37.86687106046691,
-      "max_pair_back_of_hand_deg": 50.94209366596316,
-      "min_pair_finger_direction_deg": 46.556332310860476,
-      "back_of_hand_elevation_range_deg": [
-        17.177621223203925,
-        54.90509110458452
-      ],
-      "back_of_hand_elevation_span_deg": 37.7274698813806
-    },
-    "ap_orientation": {
-      "pairs": [
-        {
-          "point_a": "D",
-          "point_b": "E",
-          "orientation_deg": 55.92458750340321,
-          "back_of_hand_deg": 41.36169838950179,
-          "finger_direction_deg": 53.58149281424186
-        },
-        {
-          "point_a": "D",
-          "point_b": "F",
-          "orientation_deg": 108.18945878732694,
-          "back_of_hand_deg": 71.69098908581496,
-          "finger_direction_deg": 89.1184470505725
-        },
-        {
-          "point_a": "E",
-          "point_b": "F",
-          "orientation_deg": 56.23192046522496,
-          "back_of_hand_deg": 48.214112251120625,
-          "finger_direction_deg": 38.70914726031132
-        }
-      ],
-      "min_pair_orientation_deg": 55.92458750340321,
-      "min_pair_back_of_hand_deg": 41.36169838950179,
-      "max_pair_back_of_hand_deg": 71.69098908581496,
-      "min_pair_finger_direction_deg": 38.70914726031132,
-      "back_of_hand_elevation_range_deg": [
-        5.9782956839612105,
-        49.93367799464864
-      ],
-      "back_of_hand_elevation_span_deg": 43.955382310687426
-    },
     "calibration_transfer_projection": {
       "samples_per_transfer": 301,
       "transfers": [
         {
           "from_point": "K01",
           "to_point": "K02",
-          "min_camera_2d_sep_diameters": 2.094925883260953,
-          "camera": "C2",
+          "min_camera_2d_sep_diameters": 1.4325972329078651,
+          "camera": "C1",
           "joint_path_fraction": 1.0
         },
         {
           "from_point": "K02",
           "to_point": "K03",
-          "min_camera_2d_sep_diameters": 1.9311977873607256,
-          "camera": "C2",
-          "joint_path_fraction": 0.5
+          "min_camera_2d_sep_diameters": 1.395346525136762,
+          "camera": "C1",
+          "joint_path_fraction": 0.3466666666666667
         },
         {
           "from_point": "K03",
           "to_point": "K04",
-          "min_camera_2d_sep_diameters": 2.0047991908760117,
-          "camera": "C2",
-          "joint_path_fraction": 0.19666666666666668
+          "min_camera_2d_sep_diameters": 1.417188578654238,
+          "camera": "C1",
+          "joint_path_fraction": 0.32666666666666666
         },
         {
           "from_point": "K04",
           "to_point": "K05",
-          "min_camera_2d_sep_diameters": 1.3779841987019341,
-          "camera": "C2",
-          "joint_path_fraction": 0.6266666666666667
+          "min_camera_2d_sep_diameters": 1.0574468745548693,
+          "camera": "C1",
+          "joint_path_fraction": 0.5800000000000001
         },
         {
           "from_point": "K05",
           "to_point": "K06",
-          "min_camera_2d_sep_diameters": 2.000847048071129,
+          "min_camera_2d_sep_diameters": 1.3912320103608677,
           "camera": "C2",
           "joint_path_fraction": 0.0
         },
         {
           "from_point": "K06",
           "to_point": "K07",
-          "min_camera_2d_sep_diameters": 0.7794882018983362,
-          "camera": "C3",
-          "joint_path_fraction": 0.4066666666666667
+          "min_camera_2d_sep_diameters": 1.0542331119022843,
+          "camera": "C1",
+          "joint_path_fraction": 0.5033333333333334
         },
         {
           "from_point": "K07",
           "to_point": "K08",
-          "min_camera_2d_sep_diameters": 2.066510926362094,
-          "camera": "C2",
+          "min_camera_2d_sep_diameters": 1.3817955038365826,
+          "camera": "C1",
           "joint_path_fraction": 0.0
         },
         {
           "from_point": "K08",
           "to_point": "K09",
-          "min_camera_2d_sep_diameters": 2.235010355785769,
+          "min_camera_2d_sep_diameters": 1.4007576752550495,
           "camera": "C4",
           "joint_path_fraction": 1.0
         },
         {
           "from_point": "K09",
           "to_point": "K10",
-          "min_camera_2d_sep_diameters": 2.116245804758081,
-          "camera": "C4",
-          "joint_path_fraction": 1.0
-        },
-        {
-          "from_point": "K10",
-          "to_point": "K11",
-          "min_camera_2d_sep_diameters": 2.116245804758081,
+          "min_camera_2d_sep_diameters": 1.4007576752550528,
           "camera": "C4",
           "joint_path_fraction": 0.0
         },
         {
+          "from_point": "K10",
+          "to_point": "K11",
+          "min_camera_2d_sep_diameters": 1.4315827345816303,
+          "camera": "C1",
+          "joint_path_fraction": 1.0
+        },
+        {
           "from_point": "K11",
           "to_point": "K12",
-          "min_camera_2d_sep_diameters": 2.288884211988158,
-          "camera": "C2",
+          "min_camera_2d_sep_diameters": 1.4315827345816288,
+          "camera": "C1",
           "joint_path_fraction": 0.0
         },
         {
           "from_point": "K12",
           "to_point": "K13",
-          "min_camera_2d_sep_diameters": 2.200477071153597,
-          "camera": "C3",
+          "min_camera_2d_sep_diameters": 1.3784591765660699,
+          "camera": "C1",
           "joint_path_fraction": 1.0
         },
         {
           "from_point": "K13",
           "to_point": "K14",
-          "min_camera_2d_sep_diameters": 2.200477071153597,
-          "camera": "C3",
+          "min_camera_2d_sep_diameters": 1.378459176566071,
+          "camera": "C1",
           "joint_path_fraction": 0.0
         },
         {
           "from_point": "K14",
           "to_point": "K15",
-          "min_camera_2d_sep_diameters": 2.4428023368626484,
-          "camera": "C1",
-          "joint_path_fraction": 0.36333333333333334
+          "min_camera_2d_sep_diameters": 1.5449925113848433,
+          "camera": "C4",
+          "joint_path_fraction": 1.0
         },
         {
           "from_point": "K15",
           "to_point": "K16",
-          "min_camera_2d_sep_diameters": 2.234284653097758,
-          "camera": "C3",
+          "min_camera_2d_sep_diameters": 1.388315566134518,
+          "camera": "C1",
           "joint_path_fraction": 1.0
         },
         {
           "from_point": "K16",
           "to_point": "K17",
-          "min_camera_2d_sep_diameters": 2.234284653097758,
-          "camera": "C3",
+          "min_camera_2d_sep_diameters": 1.3883155661345132,
+          "camera": "C1",
           "joint_path_fraction": 0.0
         },
         {
           "from_point": "K17",
           "to_point": "K18",
-          "min_camera_2d_sep_diameters": 2.462977138217353,
-          "camera": "C3",
-          "joint_path_fraction": 0.0
+          "min_camera_2d_sep_diameters": 1.5747800750256442,
+          "camera": "C4",
+          "joint_path_fraction": 1.0
         }
       ],
       "worst_transfer": {
         "from_point": "K06",
         "to_point": "K07",
-        "min_camera_2d_sep_diameters": 0.7794882018983362,
-        "camera": "C3",
-        "joint_path_fraction": 0.4066666666666667
+        "min_camera_2d_sep_diameters": 1.0542331119022843,
+        "camera": "C1",
+        "joint_path_fraction": 0.5033333333333334
       }
+    },
+    "rp_orientation": {
+      "pairs": [
+        {
+          "point_a": "A",
+          "point_b": "B",
+          "orientation_deg": 50.072603127851,
+          "back_of_hand_deg": 38.81893840748718,
+          "finger_direction_deg": 46.556332310860476
+        },
+        {
+          "point_a": "A",
+          "point_b": "C",
+          "orientation_deg": 107.31770547079479,
+          "back_of_hand_deg": 50.9420936659631,
+          "finger_direction_deg": 95.94143205051337
+        },
+        {
+          "point_a": "B",
+          "point_b": "C",
+          "orientation_deg": 63.5259680836785,
+          "back_of_hand_deg": 37.86687106046691,
+          "finger_direction_deg": 49.7562187870292
+        }
+      ],
+      "min_pair_orientation_deg": 50.072603127851,
+      "min_pair_back_of_hand_deg": 37.86687106046691,
+      "max_pair_back_of_hand_deg": 50.9420936659631,
+      "min_pair_finger_direction_deg": 46.556332310860476,
+      "back_of_hand_elevation_range_deg": [
+        17.17762122320393,
+        54.905091104584514
+      ],
+      "back_of_hand_elevation_span_deg": 37.727469881380586
+    },
+    "ap_orientation": {
+      "pairs": [
+        {
+          "point_a": "D",
+          "point_b": "E",
+          "orientation_deg": 55.924587503403195,
+          "back_of_hand_deg": 41.36169838950177,
+          "finger_direction_deg": 53.581492814241855
+        },
+        {
+          "point_a": "D",
+          "point_b": "F",
+          "orientation_deg": 108.18945878732693,
+          "back_of_hand_deg": 71.69098908581493,
+          "finger_direction_deg": 89.1184470505725
+        },
+        {
+          "point_a": "E",
+          "point_b": "F",
+          "orientation_deg": 56.23192046522492,
+          "back_of_hand_deg": 48.21411225112058,
+          "finger_direction_deg": 38.70914726031127
+        }
+      ],
+      "min_pair_orientation_deg": 55.924587503403195,
+      "min_pair_back_of_hand_deg": 41.36169838950177,
+      "max_pair_back_of_hand_deg": 71.69098908581493,
+      "min_pair_finger_direction_deg": 38.70914726031127,
+      "back_of_hand_elevation_range_deg": [
+        5.978295683961217,
+        49.93367799464864
+      ],
+      "back_of_hand_elevation_span_deg": 43.955382310687426
     }
   },
   "rp": [
@@ -1299,32 +1303,32 @@
       "back_of_hand_elevation_deg": 35.60741877060871,
       "back_of_hand_off_right_deg": 51.91086212251373,
       "camera_incidence_deg": [
-        14.102089330277723,
-        20.24090408870771,
-        34.34466139227099,
-        22.4342276216121
+        24.859825972876926,
+        22.01584166455199,
+        23.195502698240283,
+        21.71770603891064
       ],
       "camera_2d_sep_diameters": [
-        2.256796220514918,
-        2.039027707471814,
-        2.8362227350878277,
-        2.628067762323305
+        1.4069283025605703,
+        1.3720830985851613,
+        1.4578311925184824,
+        1.4539405947905837
       ],
-      "max_camera_incidence_deg": 34.34466139227099,
-      "min_camera_2d_sep_diameters": 2.039027707471814,
+      "max_camera_incidence_deg": 24.859825972876926,
+      "min_camera_2d_sep_diameters": 1.3720830985851613,
       "ground_height_m": 1.0604269692873651,
       "com_ground_xy_m": [
-        0.016868116455706662,
-        -0.006041229691171633
+        0.016874851720320813,
+        -0.006076707716932139
       ],
       "com_shift_xy_mm": [
-        -8.753617543404989,
-        -6.796190468660118
+        -8.772231086335722,
+        -6.807842865973586
       ],
-      "com_shift_mm": 11.08214893342055,
-      "support_margin_mm": 65.38612420431049,
-      "com_shift_with_20pct_hand_mm": 11.668770737573354,
-      "support_margin_with_20pct_hand_mm": 65.54268653507371,
+      "com_shift_mm": 11.103997600858092,
+      "support_margin_mm": 65.39285946892464,
+      "com_shift_with_20pct_hand_mm": 11.690533017573156,
+      "support_margin_with_20pct_hand_mm": 65.54939473011565,
       "clearance_mm": 46.63977090429883,
       "visible_markers_per_camera": [
         4,
@@ -1377,32 +1381,32 @@
       "back_of_hand_elevation_deg": 54.90509110458452,
       "back_of_hand_off_right_deg": 55.397867513206734,
       "camera_incidence_deg": [
-        51.28447383704435,
-        33.12140195088303,
-        53.891059869356525,
-        57.75159031529355
+        45.90292906980106,
+        45.01258448970692,
+        51.06374605455967,
+        53.563163003031455
       ],
       "camera_2d_sep_diameters": [
-        2.65314187149365,
-        2.9299230313563798,
-        2.0203378959939267,
-        2.4375108667093865
+        1.865970956822363,
+        1.775558380461211,
+        1.6199205858765258,
+        1.4680400746740878
       ],
-      "max_camera_incidence_deg": 57.75159031529355,
-      "min_camera_2d_sep_diameters": 2.0203378959939267,
+      "max_camera_incidence_deg": 53.563163003031455,
+      "min_camera_2d_sep_diameters": 1.4680400746740878,
       "ground_height_m": 1.2436334997203164,
       "com_ground_xy_m": [
-        0.03093837368457122,
-        -0.009466758179492663
+        0.03096902774175365,
+        -0.009508106304367074
       ],
       "com_shift_xy_mm": [
-        5.316639685459569,
-        -10.221718956981146
+        5.321944935097116,
+        -10.239241453408521
       ],
-      "com_shift_mm": 11.521727126629557,
-      "support_margin_mm": 79.45638143317504,
-      "com_shift_with_20pct_hand_mm": 11.943948716268286,
-      "support_margin_with_20pct_hand_mm": 80.19646046168485,
+      "com_shift_mm": 11.539721115928463,
+      "support_margin_mm": 79.48703549035747,
+      "com_shift_with_20pct_hand_mm": 11.96190230039174,
+      "support_margin_with_20pct_hand_mm": 80.2269886337014,
       "clearance_mm": 40.47265536271635,
       "visible_markers_per_camera": [
         4,
@@ -1455,32 +1459,32 @@
       "back_of_hand_elevation_deg": 17.17762122320393,
       "back_of_hand_off_right_deg": 21.547442316742554,
       "camera_incidence_deg": [
-        47.63237762568304,
-        24.34072904668975,
-        29.78964516441592,
-        47.93059058820474
+        29.247330498296257,
+        32.68986411631321,
+        37.91510088630209,
+        43.27260541034787
       ],
       "camera_2d_sep_diameters": [
-        3.287321755938127,
-        2.6497174231473655,
-        2.403955179095793,
-        2.737238830149639
+        1.5101684474917494,
+        1.6629298392375567,
+        1.745824317942451,
+        1.866766836654424
       ],
-      "max_camera_incidence_deg": 47.93059058820474,
-      "min_camera_2d_sep_diameters": 2.403955179095793,
+      "max_camera_incidence_deg": 43.27260541034787,
+      "min_camera_2d_sep_diameters": 1.5101684474917494,
       "ground_height_m": 1.408514818024659,
       "com_ground_xy_m": [
-        0.026454346434688924,
-        -0.0002882955208629006
+        0.026477155881866644,
+        -0.0003103481761041949
       ],
       "com_shift_xy_mm": [
-        0.8326124355772722,
-        -1.0432562983513853
+        0.8300730752101095,
+        -1.0414833251456412
       ],
-      "com_shift_mm": 1.3347760755751326,
-      "support_margin_mm": 74.97235418329275,
-      "com_shift_with_20pct_hand_mm": 1.2749111206078085,
-      "support_margin_with_20pct_hand_mm": 75.55890324289413,
+      "com_shift_mm": 1.3318066026060953,
+      "support_margin_mm": 74.99516363047047,
+      "com_shift_with_20pct_hand_mm": 1.271976571863342,
+      "support_margin_with_20pct_hand_mm": 75.58161552231752,
       "clearance_mm": 32.46417310324357,
       "visible_markers_per_camera": [
         4,
@@ -1535,32 +1539,32 @@
       "back_of_hand_elevation_deg": 37.68359919644502,
       "back_of_hand_off_right_deg": 39.77849426561314,
       "camera_incidence_deg": [
-        53.726753665424084,
-        29.654347710112898,
-        41.024527733294086,
-        55.592965477180215
+        38.47099200644783,
+        39.62341826456391,
+        45.98166550193589,
+        50.239908127590915
       ],
       "camera_2d_sep_diameters": [
-        3.2433250212736384,
-        2.661289450926324,
-        3.1445857765065046,
-        3.357099966955416
+        1.766608966309132,
+        1.7973816965974512,
+        1.8764448336019603,
+        1.8790734699888092
       ],
-      "max_camera_incidence_deg": 55.592965477180215,
-      "min_camera_2d_sep_diameters": 2.661289450926324,
+      "max_camera_incidence_deg": 50.239908127590915,
+      "min_camera_2d_sep_diameters": 1.766608966309132,
       "ground_height_m": 1.0991093773651803,
       "com_ground_xy_m": [
-        0.01739511184732219,
-        -0.01042407337540321
+        0.017397453773048414,
+        -0.010470300143737886
       ],
       "com_shift_xy_mm": [
-        -8.226622151789462,
-        -11.179034152891694
+        -8.249629033608121,
+        -11.201435292779333
       ],
-      "com_shift_mm": 13.87977365160657,
-      "support_margin_mm": 65.91311959592602,
-      "com_shift_with_20pct_hand_mm": 14.616569968862084,
-      "support_margin_with_20pct_hand_mm": 66.06397931767329,
+      "com_shift_mm": 13.911453260190774,
+      "support_margin_mm": 65.91546152165225,
+      "com_shift_with_20pct_hand_mm": 14.648149554848452,
+      "support_margin_with_20pct_hand_mm": 66.06630242716048,
       "clearance_mm": 47.80135285870457,
       "visible_markers_per_camera": [
         4,
@@ -1613,32 +1617,32 @@
       "back_of_hand_elevation_deg": 40.325520598310014,
       "back_of_hand_off_right_deg": 40.74564212767002,
       "camera_incidence_deg": [
-        32.7050827099112,
-        15.314264991643773,
-        35.12110807952688,
-        38.29558583947349
+        27.0004933939378,
+        26.280508574764973,
+        31.81522762698691,
+        34.58273865394826
       ],
       "camera_2d_sep_diameters": [
-        2.9973260552698027,
-        2.0949258832609523,
-        2.6530358864253425,
-        3.129128196098277
+        1.4325972329078651,
+        1.4953427237270622,
+        1.643923356621069,
+        1.7416495815170305
       ],
-      "max_camera_incidence_deg": 38.29558583947349,
-      "min_camera_2d_sep_diameters": 2.0949258832609523,
+      "max_camera_incidence_deg": 34.58273865394826,
+      "min_camera_2d_sep_diameters": 1.4325972329078651,
       "ground_height_m": 1.1701392416954,
       "com_ground_xy_m": [
-        0.028334714052383202,
-        -0.0022736249383517064
+        0.028363058676995245,
+        -0.0023004837053971477
       ],
       "com_shift_xy_mm": [
-        2.7129800532715507,
-        -3.028585715840191
+        2.71597587033871,
+        -3.031618854438594
       ],
-      "com_shift_mm": 4.066029046581019,
-      "support_margin_mm": 76.85272180098703,
-      "com_shift_with_20pct_hand_mm": 4.15656762097278,
-      "support_margin_with_20pct_hand_mm": 77.54639360958956,
+      "com_shift_mm": 4.070287189726259,
+      "support_margin_mm": 76.88106642559907,
+      "com_shift_with_20pct_hand_mm": 4.160808280283403,
+      "support_margin_with_20pct_hand_mm": 77.57462092122006,
       "clearance_mm": 30.66688122729183,
       "visible_markers_per_camera": [
         4,
@@ -1691,32 +1695,32 @@
       "back_of_hand_elevation_deg": 43.404411522863064,
       "back_of_hand_off_right_deg": 48.80424790348699,
       "camera_incidence_deg": [
-        26.450306668281417,
-        18.174996984729727,
-        39.548681150361375,
-        33.99794652126775
+        28.803046081414227,
+        25.950623498328902,
+        30.298915765964406,
+        30.995531465395104
       ],
       "camera_2d_sep_diameters": [
-        2.7849023055282607,
-        2.060044232186576,
-        2.8403064042385027,
-        3.032939249708276
+        1.4963332816359545,
+        1.4861641269883357,
+        1.6287898143321462,
+        1.6800999593388353
       ],
-      "max_camera_incidence_deg": 39.548681150361375,
-      "min_camera_2d_sep_diameters": 2.060044232186576,
+      "max_camera_incidence_deg": 30.995531465395104,
+      "min_camera_2d_sep_diameters": 1.4861641269883357,
       "ground_height_m": 1.1734540299916378,
       "com_ground_xy_m": [
-        0.026714292290938288,
-        -0.011262963986941625
+        0.02673831557903181,
+        -0.0113078487285
       ],
       "com_shift_xy_mm": [
-        1.092558291826636,
-        -12.01792476443011
+        1.091232772375276,
+        -12.038983877541447
       ],
-      "com_shift_mm": 12.0674852087973,
-      "support_margin_mm": 75.23230003954212,
-      "com_shift_with_20pct_hand_mm": 12.506148936741175,
-      "support_margin_with_20pct_hand_mm": 75.79320518955181,
+      "com_shift_mm": 12.088338254996371,
+      "support_margin_mm": 75.25632332763564,
+      "com_shift_with_20pct_hand_mm": 12.526954745210684,
+      "support_margin_with_20pct_hand_mm": 75.81713168425162,
       "clearance_mm": 44.1229238100872,
       "visible_markers_per_camera": [
         4,
@@ -1769,32 +1773,32 @@
       "back_of_hand_elevation_deg": 18.5376995647276,
       "back_of_hand_off_right_deg": 27.296570374940313,
       "camera_incidence_deg": [
-        57.12491775719589,
-        35.47551132658434,
-        34.783481700662115,
-        56.183569058741334
+        37.95730222068657,
+        41.39411040719582,
+        46.19491487451016,
+        51.483903177659975
       ],
       "camera_2d_sep_diameters": [
-        3.095937082999024,
-        2.294192745306484,
-        2.729250242214885,
-        3.1938667697216165
+        1.5522201205332027,
+        1.6185009975888094,
+        1.7484179926069137,
+        1.840846227062145
       ],
-      "max_camera_incidence_deg": 57.12491775719589,
-      "min_camera_2d_sep_diameters": 2.294192745306484,
+      "max_camera_incidence_deg": 51.483903177659975,
+      "min_camera_2d_sep_diameters": 1.5522201205332027,
       "ground_height_m": 1.0584565723862547,
       "com_ground_xy_m": [
-        0.02100518364125088,
-        -0.0029798462567978564
+        0.021014044119444308,
+        -0.0030104916313667845
       ],
       "com_shift_xy_mm": [
-        -4.616550357860773,
-        -3.734807034286341
+        -4.633038687212228,
+        -3.7416267804082306
       ],
-      "com_shift_mm": 5.938124349491105,
-      "support_margin_mm": 69.5231913898547,
-      "com_shift_with_20pct_hand_mm": 6.389453337069156,
-      "support_margin_with_20pct_hand_mm": 69.76674856608854,
+      "com_shift_mm": 5.955234541231206,
+      "support_margin_mm": 69.53205186804813,
+      "com_shift_with_20pct_hand_mm": 6.406558180091991,
+      "support_margin_with_20pct_hand_mm": 69.77556976681643,
       "clearance_mm": 29.31959548927804,
       "visible_markers_per_camera": [
         4,
@@ -1847,32 +1851,32 @@
       "back_of_hand_elevation_deg": 38.383486115318775,
       "back_of_hand_off_right_deg": 60.74472629421702,
       "camera_incidence_deg": [
-        23.258723343694715,
-        34.461609337498885,
-        49.46792666174595,
-        31.44780033537346
+        39.59527717270704,
+        34.44115316201132,
+        34.99842879178185,
+        31.69198144049299
       ],
       "camera_2d_sep_diameters": [
-        2.316280940966787,
-        2.000847048071129,
-        2.1815033547062814,
-        2.665464043785072
+        1.4752191621647275,
+        1.3912320103608677,
+        1.491740506560889,
+        1.4822879485034532
       ],
-      "max_camera_incidence_deg": 49.46792666174595,
-      "min_camera_2d_sep_diameters": 2.000847048071129,
+      "max_camera_incidence_deg": 39.59527717270704,
+      "min_camera_2d_sep_diameters": 1.3912320103608677,
       "ground_height_m": 1.169229652106217,
       "com_ground_xy_m": [
-        0.021371804048766204,
-        -0.0032712589600050793
+        0.021392836939235996,
+        -0.0032983355029093473
       ],
       "com_shift_xy_mm": [
-        -4.2499299503454475,
-        -4.026219737493564
+        -4.254245867420538,
+        -4.029470651950794
       ],
-      "com_shift_mm": 5.854259129678666,
-      "support_margin_mm": 69.88981179737003,
-      "com_shift_with_20pct_hand_mm": 6.053123402300744,
-      "support_margin_with_20pct_hand_mm": 70.35121933713475,
+      "com_shift_mm": 5.859628114086891,
+      "support_margin_mm": 69.91084468783983,
+      "com_shift_with_20pct_hand_mm": 6.058469742528129,
+      "support_margin_with_20pct_hand_mm": 70.37217037729305,
       "clearance_mm": 44.08540339247313,
       "visible_markers_per_camera": [
         4,
@@ -1925,32 +1929,32 @@
       "back_of_hand_elevation_deg": 39.88566483199512,
       "back_of_hand_off_right_deg": 54.20794959268151,
       "camera_incidence_deg": [
-        20.498560246190557,
-        22.454296515012228,
-        40.625147378876406,
-        28.93822550997266
+        29.809197256458933,
+        26.33192290434552,
+        28.61008137888758,
+        27.383099148909277
       ],
       "camera_2d_sep_diameters": [
-        2.5290034117214453,
-        2.1281927965926815,
-        2.8764559978174487,
-        2.8546930418900582
+        1.5144519955704243,
+        1.4678344782727097,
+        1.5765797182758963,
+        1.5847249840734232
       ],
-      "max_camera_incidence_deg": 40.625147378876406,
-      "min_camera_2d_sep_diameters": 2.1281927965926815,
+      "max_camera_incidence_deg": 29.809197256458933,
+      "min_camera_2d_sep_diameters": 1.4678344782727097,
       "ground_height_m": 1.174934219272423,
       "com_ground_xy_m": [
-        0.018162962107576352,
-        -0.011340373913809883
+        0.018175259116169934,
+        -0.011387144223403483
       ],
       "com_shift_xy_mm": [
-        -7.4587718915353,
-        -12.095334691298367
+        -7.471823690486601,
+        -12.11827937244493
       ],
-      "com_shift_mm": 14.210221652897706,
-      "support_margin_mm": 66.68096985618017,
-      "com_shift_with_20pct_hand_mm": 14.828917984846155,
-      "support_margin_with_20pct_hand_mm": 66.97391059107062,
+      "com_shift_mm": 14.23660227056797,
+      "support_margin_mm": 66.69326686477375,
+      "com_shift_with_20pct_hand_mm": 14.855189556367758,
+      "support_margin_with_20pct_hand_mm": 66.98615748505124,
       "clearance_mm": 45.654729756540306,
       "visible_markers_per_camera": [
         4,
@@ -2003,32 +2007,32 @@
       "back_of_hand_elevation_deg": 38.338750438211115,
       "back_of_hand_off_right_deg": 38.522248980867815,
       "camera_incidence_deg": [
-        38.246350052538936,
-        18.51496590147742,
-        38.284728591897874,
-        42.53461274277388
+        30.68533541026721,
+        28.9886034170097,
+        35.105008830891414,
+        37.8630434051017
       ],
       "camera_2d_sep_diameters": [
-        3.0315927515235037,
-        2.066510926362094,
-        2.457961087869799,
-        2.8049402908250816
+        1.3817955038365826,
+        1.4423803824644204,
+        1.598603042726579,
+        1.7108291827867097
       ],
-      "max_camera_incidence_deg": 42.53461274277388,
-      "min_camera_2d_sep_diameters": 2.066510926362094,
+      "max_camera_incidence_deg": 37.8630434051017,
+      "min_camera_2d_sep_diameters": 1.3817955038365826,
       "ground_height_m": 1.3009428111349166,
       "com_ground_xy_m": [
-        0.021783113673097477,
-        -0.004843953746309833
+        0.021801778072492128,
+        -0.004869800140285862
       ],
       "com_shift_xy_mm": [
-        -3.838620326014175,
-        -5.598914523798318
+        -3.845304734164407,
+        -5.6009352893273086
       ],
-      "com_shift_mm": 6.788435007576409,
-      "support_margin_mm": 70.30112142170131,
-      "com_shift_with_20pct_hand_mm": 6.874705288020216,
-      "support_margin_with_20pct_hand_mm": 70.81522128368181,
+      "com_shift_mm": 6.793882881962212,
+      "support_margin_mm": 70.31978582109595,
+      "com_shift_with_20pct_hand_mm": 6.880201878500469,
+      "support_margin_with_20pct_hand_mm": 70.83380284336155,
       "clearance_mm": 47.30618695962679,
       "visible_markers_per_camera": [
         4,
@@ -2081,32 +2085,32 @@
       "back_of_hand_elevation_deg": 38.35971371426631,
       "back_of_hand_off_right_deg": 38.823232873659165,
       "camera_incidence_deg": [
-        41.51506576314618,
-        19.27543710916154,
-        38.82507936644267,
-        46.485610080726524
+        31.45304816016575,
+        31.829485096304822,
+        38.10322386599238,
+        41.94757933545468
       ],
       "camera_2d_sep_diameters": [
-        3.1782546903334388,
-        2.3961310587460036,
-        2.839678267093175,
-        3.1063506942621495
+        1.5903192109756175,
+        1.6733603456038664,
+        1.8066243370908386,
+        1.7860951526074476
       ],
-      "max_camera_incidence_deg": 46.485610080726524,
-      "min_camera_2d_sep_diameters": 2.3961310587460036,
+      "max_camera_incidence_deg": 41.94757933545468,
+      "min_camera_2d_sep_diameters": 1.5903192109756175,
       "ground_height_m": 1.3083261094055538,
       "com_ground_xy_m": [
-        0.03674168695548086,
-        -0.006467065786784975
+        0.03678158214803531,
+        -0.0065032679405884935
       ],
       "com_shift_xy_mm": [
-        11.119952956369206,
-        -7.22202656427346
+        11.134499341378778,
+        -7.23440308962994
       ],
-      "com_shift_mm": 13.259374851286758,
-      "support_margin_mm": 85.25969470408468,
-      "com_shift_with_20pct_hand_mm": 13.634190766443306,
-      "support_margin_with_20pct_hand_mm": 86.17794215653402,
+      "com_shift_mm": 13.27831554250808,
+      "support_margin_mm": 85.29958989663913,
+      "com_shift_with_20pct_hand_mm": 13.65307649010347,
+      "support_margin_with_20pct_hand_mm": 86.21767789682872,
       "clearance_mm": 36.10042406590583,
       "visible_markers_per_camera": [
         4,
@@ -2159,32 +2163,32 @@
       "back_of_hand_elevation_deg": 31.00895997426306,
       "back_of_hand_off_right_deg": 34.87619941420064,
       "camera_incidence_deg": [
-        56.23292878965556,
-        29.542921579942554,
-        41.32737425624932,
-        57.4729912422308
+        38.54351711047001,
+        40.038448375145684,
+        46.71094141441002,
+        51.48977411648586
       ],
       "camera_2d_sep_diameters": [
-        2.3462377419911857,
-        2.9019532018254215,
-        3.1563200513404666,
-        2.2350103557857497
+        1.7787240689820154,
+        1.7262255146603518,
+        1.5520208068610726,
+        1.4007576752550528
       ],
-      "max_camera_incidence_deg": 57.4729912422308,
-      "min_camera_2d_sep_diameters": 2.2350103557857497,
+      "max_camera_incidence_deg": 51.48977411648586,
+      "min_camera_2d_sep_diameters": 1.4007576752550528,
       "ground_height_m": 1.3122057354307604,
       "com_ground_xy_m": [
-        0.022984942389537064,
-        -0.012666129075853046
+        0.023003014956157624,
+        -0.012715786566762628
       ],
       "com_shift_xy_mm": [
-        -2.6367916095745882,
-        -13.42108985334153
+        -2.644067850498911,
+        -13.446921715804075
       ],
-      "com_shift_mm": 13.677657798168147,
-      "support_margin_mm": 71.5029501381409,
-      "com_shift_with_20pct_hand_mm": 14.236165125214436,
-      "support_margin_with_20pct_hand_mm": 72.0372228404366,
+      "com_shift_mm": 13.704407992649852,
+      "support_margin_mm": 71.52102270476145,
+      "com_shift_with_20pct_hand_mm": 14.262815231041262,
+      "support_margin_with_20pct_hand_mm": 72.0552116368052,
       "clearance_mm": 52.2731034636654,
       "visible_markers_per_camera": [
         4,
@@ -2237,32 +2241,32 @@
       "back_of_hand_elevation_deg": 38.81257781543448,
       "back_of_hand_off_right_deg": 39.24639912491552,
       "camera_incidence_deg": [
-        43.359721073971656,
-        22.731975346228705,
-        40.77982061954419,
-        47.783539373241986
+        34.28307206314001,
+        33.82367770340028,
+        39.91968695475632,
+        43.30211760189807
       ],
       "camera_2d_sep_diameters": [
-        2.9339247307640184,
-        2.2482294090519295,
-        2.5104932018263293,
-        2.116245804758081
+        1.459196754297169,
+        1.5570828947622428,
+        1.574795611786054,
+        1.457259875468614
       ],
-      "max_camera_incidence_deg": 47.783539373241986,
-      "min_camera_2d_sep_diameters": 2.116245804758081,
+      "max_camera_incidence_deg": 43.30211760189807,
+      "min_camera_2d_sep_diameters": 1.457259875468614,
       "ground_height_m": 1.31601949812443,
       "com_ground_xy_m": [
-        0.029557178925341595,
-        -0.0019482747843882161
+        0.02958661816854644,
+        -0.0019703105214441295
       ],
       "com_shift_xy_mm": [
-        3.9354449262299434,
-        -2.7032355618767006
+        3.9395353618899045,
+        -2.7014456704855756
       ],
-      "com_shift_mm": 4.774432874214888,
-      "support_margin_mm": 78.07518667394542,
-      "com_shift_with_20pct_hand_mm": 4.801626967152939,
-      "support_margin_with_20pct_hand_mm": 78.79031402939762,
+      "com_shift_mm": 4.776792603637537,
+      "support_margin_mm": 78.10462591715027,
+      "com_shift_with_20pct_hand_mm": 4.8040394913844136,
+      "support_margin_with_20pct_hand_mm": 78.81963194930685,
       "clearance_mm": 43.989208669687336,
       "visible_markers_per_camera": [
         4,
@@ -2315,32 +2319,32 @@
       "back_of_hand_elevation_deg": 18.760268880525103,
       "back_of_hand_off_right_deg": 20.963530136171332,
       "camera_incidence_deg": [
-        40.791681495180526,
-        18.175549058851384,
-        20.313866125051774,
-        41.273559811996286
+        20.442474747209225,
+        26.29760999475504,
+        31.117492856054273,
+        37.16753942678746
       ],
       "camera_2d_sep_diameters": [
-        3.1807832872452675,
-        2.288884211988158,
-        2.523053437693327,
-        3.2400149686367103
+        1.4315827345816288,
+        1.5716273105894845,
+        1.7004127020464828,
+        1.824274056078537
       ],
-      "max_camera_incidence_deg": 41.273559811996286,
-      "min_camera_2d_sep_diameters": 2.288884211988158,
+      "max_camera_incidence_deg": 37.16753942678746,
+      "min_camera_2d_sep_diameters": 1.4315827345816288,
       "ground_height_m": 1.2308792959296848,
       "com_ground_xy_m": [
-        0.03489667035967449,
-        -0.00377480947128817
+        0.03493278418333171,
+        -0.003806632563333538
       ],
       "com_shift_xy_mm": [
-        9.274936360562837,
-        -4.5297702487766545
+        9.285701376675178,
+        -4.537767712374984
       ],
-      "com_shift_mm": 10.321979606606124,
-      "support_margin_mm": 83.41467810827832,
-      "com_shift_with_20pct_hand_mm": 10.58371532044244,
-      "support_margin_with_20pct_hand_mm": 84.25700449636979,
+      "com_shift_mm": 10.335162595153509,
+      "support_margin_mm": 83.45079193193554,
+      "com_shift_with_20pct_hand_mm": 10.596871585410163,
+      "support_margin_with_20pct_hand_mm": 84.29297289724535,
       "clearance_mm": 36.48518297061931,
       "visible_markers_per_camera": [
         4,
@@ -2393,32 +2397,32 @@
       "back_of_hand_elevation_deg": 20.063321224009552,
       "back_of_hand_off_right_deg": 30.029999755431795,
       "camera_incidence_deg": [
-        56.587500992673135,
-        32.297215586819256,
-        33.42227751953955,
-        56.60163327599584
+        35.704013505821365,
+        40.7935710944985,
+        45.95004841281467,
+        51.86411527935241
       ],
       "camera_2d_sep_diameters": [
-        3.3447063861732227,
-        2.785042343161824,
-        3.0304238946703146,
-        2.9864498730093847
+        1.7645647734091285,
+        1.850379994988009,
+        1.7869857725581892,
+        1.711959536666427
       ],
-      "max_camera_incidence_deg": 56.60163327599584,
-      "min_camera_2d_sep_diameters": 2.785042343161824,
+      "max_camera_incidence_deg": 51.86411527935241,
+      "min_camera_2d_sep_diameters": 1.711959536666427,
       "ground_height_m": 1.1992196811724518,
       "com_ground_xy_m": [
-        0.0314167977423574,
-        -0.008064224302911678
+        0.031445160307456116,
+        -0.008104822495531225
       ],
       "com_shift_xy_mm": [
-        5.795063743245749,
-        -8.819185080400162
+        5.798077500799581,
+        -8.835957644572671
       ],
-      "com_shift_mm": 10.552762163084802,
-      "support_margin_mm": 79.93480549096122,
-      "com_shift_with_20pct_hand_mm": 10.921367856183293,
-      "support_margin_with_20pct_hand_mm": 80.6276420341439,
+      "com_shift_mm": 10.568436506974935,
+      "support_margin_mm": 79.96316805605994,
+      "com_shift_with_20pct_hand_mm": 10.937092241905255,
+      "support_margin_with_20pct_hand_mm": 80.65588733629163,
       "clearance_mm": 38.59377125796345,
       "visible_markers_per_camera": [
         4,
@@ -2471,32 +2475,32 @@
       "back_of_hand_elevation_deg": 21.28814974662018,
       "back_of_hand_off_right_deg": 25.518010766739355,
       "camera_incidence_deg": [
-        43.940993977334514,
-        19.88935274303215,
-        29.97741884759222,
-        46.11506988223051
+        27.047557798077126,
+        30.87753660350325,
+        36.35037263898121,
+        41.86920844988811
       ],
       "camera_2d_sep_diameters": [
-        3.176965330649712,
-        2.41004949617627,
-        2.200477071153597,
-        2.578529488042093
+        1.378459176566071,
+        1.5877914391905998,
+        1.6786136814596175,
+        1.8100768335936377
       ],
-      "max_camera_incidence_deg": 46.11506988223051,
-      "min_camera_2d_sep_diameters": 2.200477071153597,
+      "max_camera_incidence_deg": 41.86920844988811,
+      "min_camera_2d_sep_diameters": 1.378459176566071,
       "ground_height_m": 1.434248664168004,
       "com_ground_xy_m": [
-        0.038603330965471354,
-        9.243592843001001e-05
+        0.03864543282354599,
+        6.955179616818239e-05
       ],
       "com_shift_xy_mm": [
-        12.981596966359701,
-        -0.6625248490584746
+        12.998350016889454,
+        -0.6615833528732639
       ],
-      "com_shift_mm": 12.998492180734633,
-      "support_margin_mm": 87.12133871407518,
-      "com_shift_with_20pct_hand_mm": 13.286350208275756,
-      "support_margin_with_20pct_hand_mm": 88.06025009038298,
+      "com_shift_mm": 13.015175592145082,
+      "support_margin_mm": 87.16344057214981,
+      "com_shift_with_20pct_hand_mm": 13.30297979269793,
+      "support_margin_with_20pct_hand_mm": 88.10218661477478,
       "clearance_mm": 34.44416252325444,
       "visible_markers_per_camera": [
         4,
@@ -2549,32 +2553,32 @@
       "back_of_hand_elevation_deg": 22.849426952529154,
       "back_of_hand_off_right_deg": 29.793505389406178,
       "camera_incidence_deg": [
-        58.671159819339046,
-        33.165614052682955,
-        40.688433709111095,
-        58.692139550815135
+        39.93923259203949,
+        41.85075806928664,
+        47.938594655147256,
+        52.95388418722942
       ],
       "camera_2d_sep_diameters": [
-        2.7198032471486933,
-        2.9653494088970382,
-        2.65783968809013,
-        2.965974166898553
+        1.7773725570438044,
+        1.8624767862169156,
+        1.8405726486877696,
+        1.718478651585968
       ],
-      "max_camera_incidence_deg": 58.692139550815135,
-      "min_camera_2d_sep_diameters": 2.65783968809013,
+      "max_camera_incidence_deg": 52.95388418722942,
+      "min_camera_2d_sep_diameters": 1.718478651585968,
       "ground_height_m": 1.3758244843221084,
       "com_ground_xy_m": [
-        0.020114718791349465,
-        -0.007397179047876611
+        0.020129104672411687,
+        -0.007436091681261402
       ],
       "com_shift_xy_mm": [
-        -5.507015207762186,
-        -8.152139825365095
+        -5.5179781342448475,
+        -8.167226830302848
       ],
-      "com_shift_mm": 9.837916457808921,
-      "support_margin_mm": 68.6327265399533,
-      "com_shift_with_20pct_hand_mm": 10.19314353351184,
-      "support_margin_with_20pct_hand_mm": 69.08948444415266,
+      "com_shift_mm": 9.856555016212457,
+      "support_margin_mm": 68.6471124210155,
+      "com_shift_with_20pct_hand_mm": 10.211714374093239,
+      "support_margin_with_20pct_hand_mm": 69.10380057398999,
       "clearance_mm": 43.72690881318275,
       "visible_markers_per_camera": [
         4,
@@ -2627,32 +2631,32 @@
       "back_of_hand_elevation_deg": 7.513587683577702,
       "back_of_hand_off_right_deg": 20.585868077772695,
       "camera_incidence_deg": [
-        51.92722320812974,
-        29.1799613486954,
-        24.30600466172361,
-        50.799782200005474
+        28.54285493483793,
+        36.26395834822814,
+        40.157252263246235,
+        46.8375439255254
       ],
       "camera_2d_sep_diameters": [
-        2.639502030092981,
-        2.8130014522272644,
-        2.6460757242316864,
-        2.6239849570300087
+        1.637928076972793,
+        1.8126880679239588,
+        1.7175985100193574,
+        1.5449925113848435
       ],
-      "max_camera_incidence_deg": 51.92722320812974,
-      "min_camera_2d_sep_diameters": 2.6239849570300087,
+      "max_camera_incidence_deg": 46.8375439255254,
+      "min_camera_2d_sep_diameters": 1.5449925113848435,
       "ground_height_m": 1.4174934792914153,
       "com_ground_xy_m": [
-        0.03881137826682129,
-        -0.007006447763965993
+        0.03885308140388687,
+        -0.007045204204844617
       ],
       "com_shift_xy_mm": [
-        13.189644267709635,
-        -7.761408541454478
+        13.205998597230337,
+        -7.776339353886064
       ],
-      "com_shift_mm": 15.30379621061677,
-      "support_margin_mm": 87.32938601542511,
-      "com_shift_with_20pct_hand_mm": 15.748213970391937,
-      "support_margin_with_20pct_hand_mm": 88.29619503007766,
+      "com_shift_mm": 15.325464191888178,
+      "support_margin_mm": 87.3710891524907,
+      "com_shift_with_20pct_hand_mm": 15.769837444967928,
+      "support_margin_with_20pct_hand_mm": 88.3377308111998,
       "clearance_mm": 37.81349178525534,
       "visible_markers_per_camera": [
         4,
@@ -2705,32 +2709,32 @@
       "back_of_hand_elevation_deg": 23.68397822104127,
       "back_of_hand_off_right_deg": 25.34243984640947,
       "camera_incidence_deg": [
-        45.37585985974831,
-        20.091389449725916,
-        32.39008804341701,
-        46.767451177163714
+        28.608771205512088,
+        30.375624736376803,
+        36.5488199793341,
+        41.47689693336807
       ],
       "camera_2d_sep_diameters": [
-        2.98618300407146,
-        2.383490418479817,
-        2.234284653097758,
-        2.3066536489227056
+        1.3883155661345132,
+        1.5444291783751576,
+        1.655022747120657,
+        1.6776871600059713
       ],
-      "max_camera_incidence_deg": 46.767451177163714,
-      "min_camera_2d_sep_diameters": 2.234284653097758,
+      "max_camera_incidence_deg": 41.47689693336807,
+      "min_camera_2d_sep_diameters": 1.3883155661345132,
       "ground_height_m": 1.4274366659452111,
       "com_ground_xy_m": [
-        0.02825277872274795,
-        -0.005158826547370833
+        0.028279347610464828,
+        -0.00519085399805331
       ],
       "com_shift_xy_mm": [
-        2.631044723636299,
-        -5.913787324859317
+        2.632264803808293,
+        -5.921989147094757
       ],
-      "com_shift_mm": 6.472656090156586,
-      "support_margin_mm": 76.77078647135177,
-      "com_shift_with_20pct_hand_mm": 6.5911121513884465,
-      "support_margin_with_20pct_hand_mm": 77.41814403016878,
+      "com_shift_mm": 6.4806460677679345,
+      "support_margin_mm": 76.79735535906865,
+      "com_shift_with_20pct_hand_mm": 6.599094934798608,
+      "support_margin_with_20pct_hand_mm": 77.44460323298212,
       "clearance_mm": 45.723072367901324,
       "visible_markers_per_camera": [
         4,
@@ -2783,32 +2787,32 @@
       "back_of_hand_elevation_deg": 32.37006012184413,
       "back_of_hand_off_right_deg": 34.427246177520594,
       "camera_incidence_deg": [
-        52.40480634773223,
-        25.93892436118418,
-        42.33726667797173,
-        54.50274787185001
+        37.13720934378081,
+        37.21919801327052,
+        44.15321477989592,
+        48.459922653982694
       ],
       "camera_2d_sep_diameters": [
-        2.8949977695538425,
-        2.6641678046406287,
-        2.462977138217353,
-        3.1110621671773835
+        1.6829870470530823,
+        1.7581331624722762,
+        1.87611165091826,
+        1.7845283802209733
       ],
-      "max_camera_incidence_deg": 54.50274787185001,
-      "min_camera_2d_sep_diameters": 2.462977138217353,
+      "max_camera_incidence_deg": 48.459922653982694,
+      "min_camera_2d_sep_diameters": 1.6829870470530823,
       "ground_height_m": 1.4326447670465925,
       "com_ground_xy_m": [
-        0.026464530239256018,
-        -0.011430789841760658
+        0.026488603603495683,
+        -0.01147559948576428
       ],
       "com_shift_xy_mm": [
-        0.842796240144366,
-        -12.185750619249141
+        0.8415207968391486,
+        -12.206734634805727
       ],
-      "com_shift_mm": 12.21486077108259,
-      "support_margin_mm": 74.98253798785984,
-      "com_shift_with_20pct_hand_mm": 12.61189157071752,
-      "support_margin_with_20pct_hand_mm": 75.62069333593801,
+      "com_shift_mm": 12.235707077896175,
+      "support_margin_mm": 75.00661135209951,
+      "com_shift_with_20pct_hand_mm": 12.632670994733239,
+      "support_margin_with_20pct_hand_mm": 75.6446622849316,
       "clearance_mm": 50.08365232541437,
       "visible_markers_per_camera": [
         4,
@@ -2861,32 +2865,32 @@
       "back_of_hand_elevation_deg": 40.44574327737644,
       "back_of_hand_off_right_deg": 41.260223163000376,
       "camera_incidence_deg": [
-        47.05895974029958,
-        23.0557751970834,
-        43.488373399716764,
-        51.671370680399676
+        35.94902885489086,
+        35.899775970873165,
+        42.63220201873281,
+        46.42491736441015
       ],
       "camera_2d_sep_diameters": [
-        2.8337880439583154,
-        2.6338963662001538,
-        2.899067570744247,
-        2.621994340200259
+        1.7579143661792156,
+        1.798678321658352,
+        1.7150513308395157,
+        1.5747800750256442
       ],
-      "max_camera_incidence_deg": 51.671370680399676,
-      "min_camera_2d_sep_diameters": 2.621994340200259,
+      "max_camera_incidence_deg": 46.42491736441015,
+      "min_camera_2d_sep_diameters": 1.5747800750256442,
       "ground_height_m": 1.3580772856166272,
       "com_ground_xy_m": [
-        0.03500844706624892,
-        -0.011622187623714586
+        0.0350447302668663,
+        -0.01166873280336355
       ],
       "com_shift_xy_mm": [
-        9.386713067137268,
-        -12.37714840120307
+        9.397647460209768,
+        -12.399867952404996
       ],
-      "com_shift_mm": 15.533968737903693,
-      "support_margin_mm": 83.52645481485274,
-      "com_shift_with_20pct_hand_mm": 16.048016887463543,
-      "support_margin_with_20pct_hand_mm": 84.36955462297868,
+      "com_shift_mm": 15.5586793470226,
+      "support_margin_mm": 83.56273801547012,
+      "com_shift_with_20pct_hand_mm": 16.072678782348603,
+      "support_margin_with_20pct_hand_mm": 84.40569202863391,
       "clearance_mm": 36.078338559023955,
       "visible_markers_per_camera": [
         4,
@@ -2941,32 +2945,32 @@
       "back_of_hand_elevation_deg": 29.98924972405373,
       "back_of_hand_off_right_deg": 59.59276514130644,
       "camera_incidence_deg": [
-        15.996157776708289,
-        35.08326518812021,
-        45.91797460843658,
-        23.82635262550065
+        36.67483580022861,
+        31.77591778374945,
+        30.325149048362764,
+        25.889739270395967
       ],
       "camera_2d_sep_diameters": [
-        2.014000431055803,
-        2.102598958534499,
-        2.320320218649119,
-        2.455532907694045
+        1.463023746124586,
+        1.3733147626046118,
+        1.427463315740499,
+        1.3783601748708534
       ],
-      "max_camera_incidence_deg": 45.91797460843658,
-      "min_camera_2d_sep_diameters": 2.014000431055803,
+      "max_camera_incidence_deg": 36.67483580022861,
+      "min_camera_2d_sep_diameters": 1.3733147626046118,
       "ground_height_m": 1.116001244569262,
       "com_ground_xy_m": [
-        0.023799218500705047,
-        -0.008221196600783652
+        0.023820334028900915,
+        -0.008258549626170493
       ],
       "com_shift_xy_mm": [
-        -1.8225154984066045,
-        -8.976157378272136
+        -1.82674877775562,
+        -8.98968477521194
       ],
-      "com_shift_mm": 9.159310237208999,
-      "support_margin_mm": 72.31722624930887,
-      "com_shift_with_20pct_hand_mm": 9.520818025908898,
-      "support_margin_with_20pct_hand_mm": 72.7246152554395,
+      "com_shift_mm": 9.1734095872096,
+      "support_margin_mm": 72.33834177750474,
+      "com_shift_with_20pct_hand_mm": 9.534881529951459,
+      "support_margin_with_20pct_hand_mm": 72.74565405690431,
       "clearance_mm": 44.325289348589116,
       "visible_markers_per_camera": [
         4,
@@ -3019,32 +3023,32 @@
       "back_of_hand_elevation_deg": 49.93367799464864,
       "back_of_hand_off_right_deg": 50.15932624654314,
       "camera_incidence_deg": [
-        40.77607536468931,
-        27.911962158598126,
-        49.67737143424042,
-        47.82978717037519
+        40.3415729025877,
+        37.188611107884455,
+        42.6733020721495,
+        44.08704684321494
       ],
       "camera_2d_sep_diameters": [
-        3.1303053421300717,
-        2.357547287939308,
-        2.157086572030507,
-        2.8382645026257953
+        1.5416337074000142,
+        1.66615968948577,
+        1.5199960998511086,
+        1.7282703830191446
       ],
-      "max_camera_incidence_deg": 49.67737143424042,
-      "min_camera_2d_sep_diameters": 2.157086572030507,
+      "max_camera_incidence_deg": 44.08704684321494,
+      "min_camera_2d_sep_diameters": 1.5199960998511086,
       "ground_height_m": 1.3106923400827661,
       "com_ground_xy_m": [
-        0.036681664164065264,
-        -0.0029600295553026323
+        0.0367226389859713,
+        -0.0029860917425187615
       ],
       "com_shift_xy_mm": [
-        11.059930164953613,
-        -3.714990332791117
+        11.075556179314765,
+        -3.7172268915602076
       ],
-      "com_shift_mm": 11.667185111516073,
-      "support_margin_mm": 85.19967191266909,
-      "com_shift_with_20pct_hand_mm": 11.95141204390897,
-      "support_margin_with_20pct_hand_mm": 86.12377679267263,
+      "com_shift_mm": 11.682710321004103,
+      "support_margin_mm": 85.24064673457512,
+      "com_shift_with_20pct_hand_mm": 11.96688572056716,
+      "support_margin_with_20pct_hand_mm": 86.16458969953187,
       "clearance_mm": 36.07654715204561,
       "visible_markers_per_camera": [
         4,
@@ -3097,32 +3101,32 @@
       "back_of_hand_elevation_deg": 5.978295683961214,
       "back_of_hand_off_right_deg": 18.97932769777015,
       "camera_incidence_deg": [
-        56.174046363391234,
-        33.23371921409627,
-        28.713545717645612,
-        53.907514784385164
+        33.13741388978866,
+        38.9100621309963,
+        43.07253571171911,
+        49.202235927714746
       ],
       "camera_2d_sep_diameters": [
-        2.558604534341351,
-        3.0295881280288826,
-        2.658404464816018,
-        2.919334117031023
+        1.7087521422762348,
+        1.7970017521443409,
+        1.7638145664015674,
+        1.6254389735115655
       ],
-      "max_camera_incidence_deg": 56.174046363391234,
-      "min_camera_2d_sep_diameters": 2.558604534341351,
+      "max_camera_incidence_deg": 49.202235927714746,
+      "min_camera_2d_sep_diameters": 1.6254389735115655,
       "ground_height_m": 1.4236077921599457,
       "com_ground_xy_m": [
-        0.029490402482724987,
-        -0.007301273878147736
+        0.02951643675690723,
+        -0.007342206530543659
       ],
       "com_shift_xy_mm": [
-        3.8686684836133356,
-        -8.056234655636219
+        3.8693539502506966,
+        -8.073341679585104
       ],
-      "com_shift_mm": 8.936974469180111,
-      "support_margin_mm": 78.00841023132882,
-      "com_shift_with_20pct_hand_mm": 9.257208536621182,
-      "support_margin_with_20pct_hand_mm": 78.66397664693984,
+      "com_shift_mm": 8.95269489414482,
+      "support_margin_mm": 78.03444450551106,
+      "com_shift_with_20pct_hand_mm": 9.272975534269149,
+      "support_margin_with_20pct_hand_mm": 78.68990137226581,
       "clearance_mm": 32.94424115343889,
       "visible_markers_per_camera": [
         4,
@@ -3148,10 +3152,10 @@
       "minimum_path_limit_margin_deg": 18.170018735820946,
       "minimum_path_limit_margin_bound_deg": 18.170018735820946,
       "visible_path_ray_checks": 243632,
-      "maximum_path_com_shift_mm": 16.048016887463543,
-      "maximum_path_com_shift_bound_mm": 16.345922033453284,
-      "minimum_path_support_margin_mm": 65.38612420431049,
-      "minimum_path_support_margin_bound_mm": 65.087943893577,
+      "maximum_path_com_shift_mm": 16.072678782348603,
+      "maximum_path_com_shift_bound_mm": 16.37087920656357,
+      "minimum_path_support_margin_mm": 65.39285946892464,
+      "minimum_path_support_margin_bound_mm": 65.0943836072276,
       "peak_command_velocity_rad_s": [
         0.36000000000000004,
         0.31348120619856606,
@@ -3185,10 +3189,10 @@
       "minimum_path_limit_margin_deg": 18.170018735820946,
       "minimum_path_limit_margin_bound_deg": 18.170018735820946,
       "visible_path_ray_checks": 249328,
-      "maximum_path_com_shift_mm": 16.048016887463543,
-      "maximum_path_com_shift_bound_mm": 16.34614586684201,
-      "minimum_path_support_margin_mm": 65.38612420431049,
-      "minimum_path_support_margin_bound_mm": 65.087943893577,
+      "maximum_path_com_shift_mm": 16.072678782348603,
+      "maximum_path_com_shift_bound_mm": 16.371103261811925,
+      "minimum_path_support_margin_mm": 65.39285946892464,
+      "minimum_path_support_margin_bound_mm": 65.0943836072276,
       "peak_command_velocity_rad_s": [
         0.18000000000000002,
         0.16,
@@ -3222,10 +3226,10 @@
       "minimum_path_limit_margin_deg": 18.170018735820946,
       "minimum_path_limit_margin_bound_deg": 18.170018735820946,
       "visible_path_ray_checks": 224288,
-      "maximum_path_com_shift_mm": 16.048016887463543,
-      "maximum_path_com_shift_bound_mm": 16.345922033453284,
-      "minimum_path_support_margin_mm": 65.38612420431049,
-      "minimum_path_support_margin_bound_mm": 65.08795886679607,
+      "maximum_path_com_shift_mm": 16.072678782348603,
+      "maximum_path_com_shift_bound_mm": 16.37087920656357,
+      "minimum_path_support_margin_mm": 65.39285946892464,
+      "minimum_path_support_margin_bound_mm": 65.09439859528784,
       "peak_command_velocity_rad_s": [
         0.18000000000000002,
         0.16,

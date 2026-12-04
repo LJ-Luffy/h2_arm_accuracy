@@ -1739,9 +1739,9 @@
   </joint>
   <link name="marker_holder">
     <inertial>
-      <origin xyz="0.035362411071443667 -0.041725283868888588 0.00056251101124453777" rpy="0 0 0" />
-      <mass value="0.013897229578057656" />
-      <inertia ixx="3.7899512397369148e-06" iyy="4.0518529227317351e-06" izz="1.5220348403318776e-06" ixy="-1.9097685685557828e-07" ixz="3.0599376585247164e-07" iyz="-2.9049321963060505e-07" />
+      <origin xyz="0.034937507464337762 -0.044105429385768599 -0.00078254687913952362" rpy="0 0 0" />
+      <mass value="0.017313147266954394" />
+      <inertia ixx="5.9972878250541046e-06" iyy="5.6154177529429667e-06" izz="2.4481390247323735e-06" ixy="-3.0749535619168754e-07" ixz="3.1144198009759251e-07" iyz="-9.7226135286520115e-07" />
     </inertial>
     <visual>
       <geometry>
@@ -1749,9 +1749,9 @@
       </geometry>
     </visual>
     <collision>
-      <origin xyz="0.024535333702654604 -0.055687057968956719 0.00014407652472143984" rpy="0 0 0" />
+      <origin xyz="0.026028966735114088 -0.055688406176306965 0.00013772360867085089" rpy="0 0 0" />
       <geometry>
-        <box size="0.045008288765936107 0.045004430512527983 0.060173108242404974" />
+        <box size="0.042021022701017138 0.04500712692722849 0.060160402410303793" />
       </geometry>
     </collision>
   </link>
@@ -1763,12 +1763,12 @@
   <link name="marker_M1">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.001" />
-      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+      <mass value="0.002" />
+      <inertia ixx="4.4999999999999999e-08" iyy="4.4999999999999999e-08" izz="4.4999999999999999e-08" ixy="0" ixz="0" iyz="0" />
     </inertial>
     <visual>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
       <material name="reflective_M1">
         <color rgba="0.93 0.98 0.71 1" />
@@ -1776,24 +1776,24 @@
     </visual>
     <collision>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
     </collision>
   </link>
   <joint name="M1_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M1" />
-    <origin xyz="0.0445286574041436 -0.052950677607954369 0.027559124334626553" rpy="0 0 0" />
+    <origin xyz="0.043019857233457172 -0.055699328299139733 0.02606549070391825" rpy="0 0 0" />
   </joint>
   <link name="marker_M2">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.001" />
-      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+      <mass value="0.002" />
+      <inertia ixx="4.4999999999999999e-08" iyy="4.4999999999999999e-08" izz="4.4999999999999999e-08" ixy="0" ixz="0" iyz="0" />
     </inertial>
     <visual>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
       <material name="reflective_M2">
         <color rgba="0.93 0.98 0.71 1" />
@@ -1801,24 +1801,24 @@
     </visual>
     <collision>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
     </collision>
   </link>
   <joint name="M2_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M2" />
-    <origin xyz="0.0045290321783963486 -0.052914877038648382 0.027728535429308913" rpy="0 0 0" />
+    <origin xyz="0.0090201757915720042 -0.055668897815229643 0.026209490134398255" rpy="0 0 0" />
   </joint>
   <link name="marker_M3">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.001" />
-      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+      <mass value="0.002" />
+      <inertia ixx="4.4999999999999999e-08" iyy="4.4999999999999999e-08" izz="4.4999999999999999e-08" ixy="0" ixz="0" iyz="0" />
     </inertial>
     <visual>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
       <material name="reflective_M3">
         <color rgba="0.93 0.98 0.71 1" />
@@ -1826,24 +1826,24 @@
     </visual>
     <collision>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
     </collision>
   </link>
   <joint name="M3_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M3" />
-    <origin xyz="0.044295717242255492 -0.05295046912124076 -0.027440382379866034" rpy="0 0 0" />
+    <origin xyz="0.042799622898581149 -0.05569913118442868 -0.02593404291705656" rpy="0 0 0" />
   </joint>
   <link name="marker_M4">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.001" />
-      <inertia ixx="9.0250000000000014e-09" iyy="9.0250000000000014e-09" izz="9.0250000000000014e-09" ixy="0" ixz="0" iyz="0" />
+      <mass value="0.002" />
+      <inertia ixx="4.4999999999999999e-08" iyy="4.4999999999999999e-08" izz="4.4999999999999999e-08" ixy="0" ixz="0" iyz="0" />
     </inertial>
     <visual>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
       <material name="reflective_M4">
         <color rgba="0.93 0.98 0.71 1" />
@@ -1851,13 +1851,13 @@
     </visual>
     <collision>
       <geometry>
-        <sphere radius="0.0047499999999999999" />
+        <sphere radius="0.0074999999999999997" />
       </geometry>
     </collision>
   </link>
   <joint name="M4_joint" type="fixed">
     <parent link="right_wrist_yaw_link" />
     <child link="marker_M4" />
-    <origin xyz="0.029269007114801775 -0.082937031891775925 -0.027376853219360141" rpy="0 0 0" />
+    <origin xyz="0.030772884663058477 -0.08568837899766181 -0.025883219588651842" rpy="0 0 0" />
   </joint>
 </robot>

@@ -18,7 +18,9 @@ from .standing import StandingGeometry, bench_box
 MOUNT_CONFIG = ROOT / 'config/mount_and_markers.yaml'
 CAMERAS_CONFIG = ROOT / 'config/cameras_sim.yaml'
 MAX_CAMERA_INCIDENCE_DEG = 60.
-MIN_CAMERA_SEPARATION_DIAMETERS = 2.
+# Ø15 mm spheres with a 32.31 mm shortest CAD edge: 20.25 mm equivalent
+# projected center separation leaves 5.25 mm after subtracting one diameter.
+MIN_CAMERA_SEPARATION_DIAMETERS = 1.35
 MARKER_PAIRS = np.triu_indices(4, k=1)
 
 

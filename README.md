@@ -11,16 +11,16 @@
 | 胸部基系 | `torso_link`，双足零位时离地 **1.162 m**。+X 向前，+Y 向左，+Z 向上。 |
 | 右腕 TCP | `right_wrist_yaw_link`，原点为第 7 轴内部轴心，沿局部 +X 到银白端面 **54.53 mm**。 |
 | 灵巧手与支架 | Wuji Hand 2.2 保留黑色圆柱颈段直装。四球支架装在手背 `−Y` 侧的中间四孔。 |
-| `T_tcp_rb` | 四球刚体系到 TCP 的变换，平移 `[0.030655603485, −0.060438263915, +0.000117606041] m`，旋转 xyzw `[0, 0, 0, 1]`。 |
+| `T_tcp_rb` | 四球刚体系到 TCP 的变换，平移 `[0.031403135147, −0.063188934074, +0.000114429583] m`，旋转 xyzw `[0, 0, 0, 1]`。 |
 
 | 名义球心（TCP 系） | X（mm） | Y（mm） | Z（mm） |
 | --- | ---: | ---: | ---: |
-| M1 | 44.528657 | −52.950678 | +27.559124 |
-| M2 | 4.529032 | −52.914877 | +27.728535 |
-| M3 | 44.295717 | −52.950469 | −27.440382 |
-| M4 | 29.269007 | −82.937032 | −27.376853 |
+| M1 | 43.019857 | −55.699328 | +26.065491 |
+| M2 | 9.020176 | −55.668898 | +26.209490 |
+| M3 | 42.799623 | −55.699131 | −25.934043 |
+| M4 | 30.772885 | −85.688379 | −25.883220 |
 
-名义球径为 9.5 mm。现场应核对实际球径、M1–M4 编号和 Motive 刚体轴向，按实测球心更新偏移。[安装配置](config/mount_and_markers.yaml) · [模型与装配说明](docs/模型与装配说明.md) · [动捕操作指南](docs/动捕操作指南.md)
+新支架采用 **Ø15 mm** 反光球，最短 3D 球心距 **32.311 mm**。支架质量 **17.313 g**，腕壳之外的总负载 **736.421 g**，腕系质心为 `[133.900, −3.443, 6.377] mm`。现场核对实际球径、M1–M4 编号和 Motive 刚体轴向，按新装配的实测球心更新偏移。[安装配置](config/mount_and_markers.yaml) · [模型与装配说明](docs/模型与装配说明.md) · [动捕操作指南](docs/动捕操作指南.md)
 
 ### 化学工位、站立与仿真
 
@@ -28,11 +28,11 @@
 | --- | --- |
 | 24 个 TCP 目标 | 离地 **1.058–1.434 m**。胸部系 X/Y/Z 跨度 **412 / 290 / 376 mm**。 |
 | RP/AP 朝向 | 组内最小三维姿态角分别为 **50.1° / 55.9°**。手背仰角分别跨 **37.7° / 44.0°**。 |
-| 净空与站立 | 点位最小净空 **29.32 mm**，最小硬限位裕度 **18.17°**。灵巧手增重 20% 时，最大 ΔCoM **16.05 mm**，最小双脚支撑裕度 **65.54 mm**。 |
-| 手背与四机视线 | 手背朝右或右上，掌心朝内或朝下。24 点通过 **384/384** 条视线检查，四机最大入射角 **58.69°**，最小图像球距 **2.001 倍球径**。 |
+| 净空与站立 | 点位最小净空 **29.32 mm**，最小硬限位裕度 **18.17°**。灵巧手增重 20% 时，最大 ΔCoM **16.07 mm**，最小双脚支撑裕度 **65.55 mm**。 |
+| 手背与四机视线 | 手背朝右或右上，掌心朝内或朝下。保留的 24 点通过 **384/384** 条视线检查，最大入射角 **53.56°**，最小投影球距 **1.372 倍球径**。1.35 倍门槛对应 **5.25 mm** 等效边缘净隙。 |
 | 18 点标定 | 位置条件数 **2.17**，使用由 CAD 和现场 Motive 四球测量提供的安装偏移。 |
 | 控制与取窗 | 100 Hz 分轴 PD、重力前馈和稳态积分。每段 Minimum-Jerk 直达，等待 **1.0 s** 后取 **1.0 s** 数据。 |
-| MuJoCo 受扰动闭环 | **138/138** 次在 **0.94 s** 内稳定进入 **0.05 mm** 误差带，稳态窗内最大误差 **0.0435 mm**。最高力矩比 **19.34%**。 |
+| MuJoCo 受扰动闭环 | **138/138** 次在 **0.95 s** 内稳定进入 **0.05 mm** 误差带，稳态窗内最大误差 **0.0438 mm**。最高力矩比 **19.38%**。 |
 
 固定零位站姿下，腕内 TCP 的几何下界为 **1.0247 m**。低位点靠近台面前沿的身体侧，给手掌和指尖留出净空。[正式点表](config/waypoints.json) · [选点及三阶段结果](docs/手臂控制与选点说明.md)
 
@@ -84,49 +84,25 @@ python3 scripts/tools/fetch_wuji_hand2.py
 
 操作电脑接入实验室 Wi-Fi，从项目根目录同步到 PC2。实机运行需要 Python 3、NumPy、SciPy、PyYAML 和支持 H2 的宇树 Python SDK。PC2 默认从 `eth0` 向 PC1 收发运控数据，可用 `--interface` 覆盖。[实机控制与归位细节](docs/手臂控制与选点说明.md#实机无线操作)
 
+1. 机器人可断电时先离线预检。运行 `python3 scripts/run_experiment.py --mode real --dry-run` 核对点位和路径。
+2. 上电后、Arm SDK 接管前，可用 `python3 scripts/check_real.py status` 只读检查站立 FSM、关节、力矩和过渡净空。
+3. 首次接管可用 `python3 scripts/check_real.py probe --hold-only` 低增益原地保持。确认稳定后，去掉 `--hold-only` 可做默认 J4 的 0.03 rad 往返。
+4. 按下列命令分阶段单次检查。用 `python3 scripts/check_real.py analyze data/real_check/rp` 可离线诊断，末尾目录换成对应日志。
+5. 单次走位和 Motive 球影通过检查后分阶段正式采集，各录一个 Take。
+
 ```bash
-# 从操作电脑同步项目，保留两端各自的原始记录和缓存
-rsync -a --exclude='.git/' --exclude='.venv/' --exclude='__pycache__/' \
-  --exclude='data/raw/' --exclude='data/processed/' --exclude='data/results/' --exclude='data/real_check/' \
-  --exclude='models/h2/meshes/' --exclude='models/wuji_hand2/cache/' \
-  --exclude='models/wuji_hand2/vendor/' ./ unitree@192.168.203.96:~/h2_arm_accuracy/
-
-# 从操作电脑登录 PC2
-ssh unitree@192.168.203.96
-# 在 PC2 进入项目目录
-cd ~/h2_arm_accuracy
-
-# 1. 离线预检 24 点与轨迹，机器人可断电
-python3 scripts/run_experiment.py --mode real --dry-run
-
-# 2. 运控反馈上线后、Arm SDK 接管前，只读检查 FSM、关节、力矩与过渡净空
-python3 scripts/check_real.py status
-
-# 3. 用 35% 右臂增益原地保持
-python3 scripts/check_real.py probe --hold-only --out data/real_check/hold
-# 保持稳定后，试做 J4 的 0.03 rad 往返
-python3 scripts/check_real.py probe --joint 4 --step-rad 0.03 --out data/real_check/probe
-
-# 4. RP 单次走位，读 FK 误差、看球影后按回车继续
+# 单次检查 A–C，核对 FK 和球影后按回车
 python3 scripts/check_real_rp.py --confirm
-# 检查 K01–K18，每点人工确认
+# 单次检查 K01–K18
 python3 scripts/check_real_calib.py --confirm
-# 检查 D–F，每点人工确认
+# 单次检查 D–F
 python3 scripts/check_real_ap.py --confirm
 
-# 4. 也可从通用入口先试一个点，或改用 --stage calib / ap 各查一遍
-python3 scripts/run_experiment.py --mode real --stage rp --repeats 1 --points A --confirm --out data/real_check/A
-
-# 4. 诊断探针的低增益保持与微动
-python3 scripts/check_real.py analyze data/real_check/probe
-# 诊断 RP 单次走位的跟踪与收敛
-python3 scripts/check_real.py analyze data/real_check/rp
-
-# 5. 正式 RP，单独录一个 Motive Take
+# 正式 RP，各点 20 次
 python3 scripts/run_experiment.py --mode real --stage rp --out data/raw/rp
-# 正式标定，另录一个 Take
+# 正式标定，各点一次
 python3 scripts/run_experiment.py --mode real --stage calib --out data/raw/calib
-# 正式 AP，另录一个 Take
+# 正式 AP，各点 20 次
 python3 scripts/run_experiment.py --mode real --stage ap --out data/raw/ap
 ```
 
@@ -134,10 +110,23 @@ python3 scripts/run_experiment.py --mode real --stage ap --out data/raw/ap
 
 **按一次 Ctrl+C、收到一次 SIGTERM 或逐点确认时输入 `q`**，程序先刹停，再按预检路径回到接管前姿态，稳住后平滑释放。**再次按 Ctrl+C** 会中止归位并就地释放。急停文件、反馈或看门狗故障同样触发就地释放。运行前核对脚位、台面、线缆和现场硬件急停。
 
+<details>
+<summary>同步项目和回传日志</summary>
+
 ```bash
-# 从操作电脑拉回 PC2 的正式采集日志，再把各 Take 的 Motive CSV 放入对应阶段目录
+# 在操作电脑同步代码，保留两端原始数据和缓存
+rsync -a --exclude='.git/' --exclude='.venv/' --exclude='__pycache__/' \
+  --exclude='data/raw/' --exclude='data/processed/' --exclude='data/results/' --exclude='data/real_check/' \
+  --exclude='models/h2/meshes/' --exclude='models/wuji_hand2/cache/' \
+  --exclude='models/wuji_hand2/vendor/' ./ unitree@192.168.203.96:~/h2_arm_accuracy/
+# 登录 PC2 后进入项目目录执行上面的命令
+ssh unitree@192.168.203.96
+cd ~/h2_arm_accuracy
+# 回到操作电脑拉取日志，把 Motive CSV 放进对应阶段目录
 rsync -a unitree@192.168.203.96:~/h2_arm_accuracy/data/raw/ ./data/raw/
 ```
+
+</details>
 
 ## 动捕离线分析
 
