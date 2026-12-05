@@ -36,7 +36,21 @@ python3 scripts/check_real_rp.py --profile with_ki --dry-run
 | 接触峰值力（N） | 188.74 | 191.17 | 191.23 |
 | 24 点最高固有频率（Hz） | 13.57 | 8.43 | 8.85 |
 
-三组均采用同一套 RP 42 次、标定 48 次、AP 48 次的排程。高摩擦下，低积分档的最大 TCP 误差和 J5 速度波动高于上一代，无积分档的静差更大。2026-12-04 的实机记录使用上一代增益。新档位完成本地仿真，待实机复测。[完整对照与分轴核算](docs/手臂控制与选点说明.md#三档增益与安全仿真对照)
+三组均采用同一套 RP 42 次、标定 48 次、AP 48 次的排程。高摩擦下，低积分档的最大 TCP 误差和 J5 速度波动高于上一代，无积分档的静差更大。2026-12-04 的实机记录使用上一代增益，2026-12-05 的正式实机测试使用 `with_ki`。目前 `no_ki` 的数据来自仿真。[完整对照与分轴核算](docs/手臂控制与选点说明.md#三档增益与安全仿真对照)
+
+## 2026-12-05 实机三阶段正式测试结果
+
+| 项目 | 实机结果 |
+| --- | --- |
+| 正式到位与动捕有效率 | RP / 标定 / AP 为 **60 / 18 / 60 次**，共 138 次。动捕刚体 **429,804 / 429,807 帧（99.9993%）**。 |
+| A/B/C 重复定位精度 | 世界系四球刚体 RP 为 **3.556 / 5.179 / 2.555 mm**。换到腕内 TCP 后最大 **4.742 mm**。 |
+| 胸部系编码器 FK 重复性 | A/B/C 为 **0.134 / 0.138 / 0.138 mm**，D/E/F 为 **0.174 / 0.186 / 0.183 mm**。 |
+| 18 点外参 | 拟合 RMSE **12.452 mm**，留一 **13.932 mm**。8 个标定姿态出现近 180° 的动捕取向差。 |
+| D/E/F 绝对定位精度 | 独立外参下 AP 为 **12.159 / 12.564 / 10.623 mm**。 |
+| D–E / D–F / E–F 点间距误差 | **+0.283 / +3.267 / +3.734 mm**。 |
+| 力矩与控制循环 | J6 峰值 **2.750 N·m（27.50%）**，100 Hz 控制间隔中位数 **10.000 ms**、最大 **11.665 ms**，超过 15 ms 共 0 次。 |
+
+同腕点的编码器 FK 偏差能量约为世界系动捕的 **0.14%**。用 AP 同批数据拟合一个固定刚体微调，D/E/F 残余为 **1.129 / 1.302 / 3.030 mm**。试验没有独立胸部参考刚体，站立微晃和跨阶段外参变化属于诊断推断，正式 AP 仍采用 18 点独立外参。[完整实机测试报告](docs/实机定位精度测试报告.md) · [结论图](#实机三阶段正式测试结论图)
 
 ## 核心结论与参数速览
 
@@ -133,7 +147,7 @@ python3 scripts/tools/fetch_wuji_hand2.py
 
    加 `--confirm` 可在起始位确认之外再逐点确认。每个目标默认等待 2 秒、取窗 1 秒。
 
-   实机默认规划速度为 50%，平滑接管后运行增益与仿真配置一致。2026-12-04 的调参记录来自上一代增益，使用当时的 2 秒停留和 1–2 秒取窗。保守增益已经过本地仿真，待实机复测。[实机调参记录](docs/手臂控制与选点说明.md#2026-12-04-实机调参)
+   实机默认规划速度为 50%，平滑接管后运行增益与仿真配置一致。2026-12-04 的调参记录来自上一代增益，使用当时的 2 秒停留和 1–2 秒取窗。2026-12-05 用 `with_ki` 完成三阶段 138 次正式到位。[历史实机调参](docs/手臂控制与选点说明.md#2026-12-04-实机调参) · [正式实机报告](docs/实机定位精度测试报告.md)
 
 2. **分阶段正式采集。** 单次走位和 Motive 球影通过检查后，每阶段各录一个 Take。在 `initial_q` 等待时确认 Motive 已开始录制，再按回车。复测目录同样自动加时间戳，后续离线分析使用终端显示的目录。
 
@@ -168,24 +182,32 @@ rsync -a unitree@192.168.203.96:~/h2_arm_accuracy/data/raw/ ./data/raw/
 
 ## 动捕离线分析
 
-将对齐时间轴的 Motive CSV 保存为各阶段目录的 `mocap.csv`，把测得的四球偏移保存为 `data/raw/offset.yaml`。[数据格式说明](docs/数据格式说明.md)
+在各阶段目录保留 Motive 原始 `mocap.csv`，把测得的四球偏移保存为 `data/raw/offset.yaml`。对齐程序只写入 `data/processed/` 和结果目录。[数据格式说明](docs/数据格式说明.md)
 
 ```bash
 # 设置三阶段分析的输出根目录
-out=data/results/analysis
+out=data/results/real_20261205
+
+# 对齐刚体与关节 FK 的速度，把时钟诊断和对齐结果分别归档
+for stage in rp calib ap; do
+  .venv/bin/python scripts/tools/align_mocap.py \
+    --mocap "data/raw/$stage/mocap.csv" --joints "data/raw/$stage/joints.csv" \
+    --events "data/raw/$stage/events.csv" --offset data/raw/offset.yaml \
+    --out "data/processed/$stage/mocap_aligned.csv" --report "$out/$stage/time_alignment.json"
+done
 
 # 计算 A/B/C 三点各 20 次的重复定位精度，输出 RP 表和三轴偏差曲线
 .venv/bin/python scripts/eval_repeatability.py \
-  --mocap data/raw/rp/mocap.csv --events data/raw/rp/events.csv --out "$out/rp"
+  --mocap data/processed/rp/mocap_aligned.csv --events data/raw/rp/events.csv --out "$out/rp"
 
 # 用 K01–K18 标定动捕世界系到胸部基系的变换，并计算留一误差
 .venv/bin/python scripts/calibrate_world_to_torso.py \
-  --mocap data/raw/calib/mocap.csv --events data/raw/calib/events.csv \
+  --mocap data/processed/calib/mocap_aligned.csv --events data/raw/calib/events.csv \
   --joints data/raw/calib/joints.csv --offset data/raw/offset.yaml --out "$out/calib"
 
 # 计算独立 D/E/F 各 20 次的绝对定位精度及点间距误差
 .venv/bin/python scripts/eval_accuracy.py \
-  --mocap data/raw/ap/mocap.csv --events data/raw/ap/events.csv \
+  --mocap data/processed/ap/mocap_aligned.csv --events data/raw/ap/events.csv \
   --waypoints config/waypoints.json --offset data/raw/offset.yaml \
   --calibration "$out/calib/world_to_torso_calib.yaml" --out "$out/ap"
 ```
@@ -201,3 +223,11 @@ out=data/results/analysis
 | ![化学工位点位与站立稳定](docs/images/05_化学工位点位与站立稳定.png) | ![点位选取依据与范围](docs/images/08_点位选取依据与范围.png) |
 | **连续进近与采样** | **MuJoCo 闭环预览** |
 | ![连续平滑进近轨迹](docs/images/06_连续平滑进近轨迹.png) | ![MuJoCo 闭环仿真预览](docs/images/07_MuJoCo仿真预览.png) |
+
+## 实机三阶段正式测试结论图
+
+| RP 重复定位 | 18 点外参标定 |
+| --- | --- |
+| ![实机重复定位精度 RP 分析](docs/images/09_实机重复定位精度RP分析.png) | ![实机十八点配准与留一残差](docs/images/10_实机18点外参标定与残差.png) |
+| **AP 与点间距 AD** | **三阶段总览与误差拆解** |
+| ![实机 AP 与 AD 分析](docs/images/11_实机绝对定位精度AP与点间距AD.png) | ![实机三阶段总览和误差拆解](docs/images/12_实机三阶段总览与误差拆解.png) |
