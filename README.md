@@ -50,7 +50,7 @@ python3 scripts/check_real_rp.py --profile with_ki --dry-run
 | D–E / D–F / E–F 点间距误差 | **+0.283 / +3.267 / +3.734 mm**。 |
 | 力矩与控制循环 | J6 峰值 **2.750 N·m（27.50%）**，100 Hz 控制间隔中位数 **10.000 ms**、最大 **11.665 ms**，超过 15 ms 共 0 次。 |
 
-同腕点的编码器 FK 偏差能量约为世界系动捕的 **0.14%**。用 AP 同批数据拟合一个固定刚体微调，D/E/F 残余为 **1.129 / 1.302 / 3.030 mm**。试验没有独立胸部参考刚体，站立微晃和跨阶段外参变化属于诊断推断，正式 AP 仍采用 18 点独立外参。[完整实机测试报告](docs/实机定位精度测试报告.md) · [结论图](#实机三阶段正式测试结论图)
+同腕点的编码器 FK 偏差能量约为世界系动捕的 **0.14%**。用 AP 同批数据拟合一个固定刚体微调，D/E/F 残余为 **1.129 / 1.302 / 3.030 mm**。试验没有独立胸部参考刚体，站立微晃和跨阶段外参变化属于诊断推断，正式 AP 仍采用 18 点独立外参。[实机测试报告](docs/实机定位精度测试报告.md) · [Word 版报告](docs/宇树H2右臂定位精度测试报告.docx) · [现场实拍图](docs/实机定位精度测试报告.md#6-测量设备使用) · [结论图](#实机三阶段正式测试结论图)
 
 ## 核心结论与参数速览
 
@@ -210,6 +210,11 @@ done
   --mocap data/processed/ap/mocap_aligned.csv --events data/raw/ap/events.csv \
   --waypoints config/waypoints.json --offset data/raw/offset.yaml \
   --calibration "$out/calib/world_to_torso_calib.yaml" --out "$out/ap"
+
+# 汇总实测结果，重绘结论图，并从 Markdown 构建 Word
+.venv/bin/python scripts/tools/summarize_real_report.py --results "$out"
+.venv/bin/python scripts/tools/render_real_report.py --results "$out"
+.venv/bin/python scripts/tools/build_real_report_docx.py
 ```
 
 ## 装配、点位与轨迹
