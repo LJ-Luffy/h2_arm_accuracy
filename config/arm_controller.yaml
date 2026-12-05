@@ -1,3 +1,27 @@
+profile: with_ki
+profiles:
+  with_ki:                         # PD、重力前馈、积分和限幅低速补偿
+    kp: [152, 138, 90, 108, 40, 35, 27]
+    kd: [18.5, 15.5, 6.3, 8.3, 1.48, 1.75, 1.25]
+    ki: [237, 215, 140, 168, 51, 55, 42]
+    integral_limit: [5.8, 1.4, 2.1, 4.0, 1.45, 0.8, 0.95]
+    low_speed_compensation:
+      limit_nm: [2.328, 1.94, 1.261, 1.358, 0.16, 0.2716, 0.2134]
+      velocity_scale_rad_s: 0.06
+      lead_s: 0.12
+      transition_rad: 0.00010
+  no_ki:                           # PD 和重力前馈
+    mode: pd_gravity
+    kp: [160, 145, 95, 112, 44, 37, 28]
+    kd: [19, 16, 6.5, 8.5, 1.55, 1.8, 1.30]
+    ki: [0, 0, 0, 0, 0, 0, 0]
+    integral_limit: [0, 0, 0, 0, 0, 0, 0]
+
+integral_deadband_rad: 0.000009
+integral_leak_per_s: 0.002
+integral_motion_leak_per_s: 0.40
+adapt_velocity_rad_s: 0.20
+
 # 数组依次为右肩俯仰/横滚/偏航、右肘、右腕横滚/俯仰/偏航。
 tcp_link: right_wrist_yaw_link
 control_hz: 100                     # 控制指令频率，Hz。仿真中周期须为物理步长的整数倍。
@@ -5,32 +29,18 @@ mode: adaptive_precision            # 默认应用重力前馈和低速积分补
 settle_s: 2.0                     # 到位后等待消振，s。
 window_s: 1.0                     # 稳态取窗，s；总停留为 settle_s + window_s。
 
-# 位置刚度（N·m/rad）和速度阻尼（N·m·s/rad）。按各轴承载和惯量设置。
-# 提高 kp 前先检查力矩余量，调 kd 时以低幅阶跃的过冲和振荡为准。
-kp: [299.0, 276.0, 172.5, 207.0, 103.5, 80.5, 51.75]
-kd: [33.7799866785, 29.2759884547, 15.7639937833, 18.0159928952, 6.7559973357, 3.6031985790, 2.7023989343]
-ki: [1596.66, 1473.84, 921.15, 1105.38, 552.69, 429.87, 276.345] # 补偿静差，N·m/(rad·s)。
-integral_limit: [8, 7, 5, 5, 3, 1.5, 1.0] # 积分力矩上限，N·m。按静差所需力矩与剩余预算设置。
-integral_deadband_rad: 0.000003     # 误差小于此值暂停累计。按静态观测噪声调整。
-integral_leak_per_s: 0.002           # 低速时逐渐释放积分，单位 1/s。
-integral_motion_leak_per_s: 1.0      # 运动时释放积分，单位 1/s。大些可减轻前一姿态的影响。
-adapt_velocity_rad_s: 0.14          # 指令速度的门控尺度，rad/s。速度升高时逐渐减弱积分。
+# 仿真和实机右臂运行使用同一组增益。--gain-scale 影响规划速度与接管起始增益。
 feedforward_slew_nm_s: [80, 60, 40, 40, 20, 10, 10] # 前馈变化率上限，N·m/s。防止力矩突变。
 
 torque_fraction: 0.65              # 软件使用的 URDF 峰值力矩比例，为反馈和负载变化留余量。
-kp_max: [320, 300, 200, 240, 130, 95, 65] # 位置增益上限，单位同 kp。
-kd_max: [40, 35, 22, 24, 10, 5, 4]       # 速度增益上限，单位同 kd。
+kp_max: [165, 150, 100, 120, 50, 42, 32] # 右臂位置增益上限，单位同 kp。
+kd_max: [28, 23, 10, 13, 2.1, 3.1, 2.3] # 右臂速度增益上限，单位同 kd。
 velocity: [0.36, 0.32, 0.4, 0.4, 0.48, 0.24, 0.32]    # 关节速度上限，rad/s。
 acceleration: [0.42, 0.36, 0.48, 0.48, 0.6, 0.3, 0.42] # 关节加速度上限，rad/s²。
 soft_margin_deg: 15               # 软限位距 URDF 硬限位的余量，deg。
 clearance_m: 0.015                # 规划要求的最小净空，m。
 max_command_step_rad: 0.025       # 实机相邻两条位置指令差上限，rad。
-max_tracking_error_rad: 0.15      # 实机跟踪误差上限，rad。
+max_tracking_error_rad: 0.08      # 原始参考与反馈的跟踪误差上限，rad。
 feedback_timeout_s: 0.10          # 实机反馈超时，s。
 weight_ramp_s: 2.0                # 实机平滑接管与释放所用时间，s。
-# 实机运行增益独立于规划速度；以下设置不影响仿真与左臂保持。
-# 2026-12-04 RP/AP 实机对照；默认规划速度和接管增益仍为 gain_scale=0.5。
-real_position_scale: 1.0         # 右臂运行 kp 乘此比例，省略则使用 gain_scale。
-real_damping_scale: 1.0          # 右臂运行 kd 乘此比例，省略则使用 gain_scale。
-# 低速积分连续作用，不在到点时切换；每轴有效 ki 不超过上面的配置值。
-real_integral_gain_scale: [1.25, 1.5, 1.0, 1.25, 1.0, 1.0, 1.0] # ki * gain_scale * 本项。
+quick_release_s: 1.0              # 反馈可靠时，故障就地用纯重力前馈退权，s。

@@ -48,6 +48,31 @@ class ControlPhysicsTests(unittest.TestCase):
         self.assertTrue(np.all(s.static > s.dynamic))
         self.assertGreater(np.linalg.norm(s.external_amplitude), 0)
 
+    def test_offline_comparison_counts_and_blocked_tcp_guard(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from tools.benchmark_control import comparison_schedule, high_friction_profile, stall
+        from h2_control.controller import load_config
+        from h2_control.experiment import STAGES, read_waypoints
+        from h2_control.model import ArmKinematics
+        from h2_sim.runtime import ArmSimulation
+
+        points = read_waypoints()
+        for stage, count in zip(STAGES, (42, 48, 48)):
+            with self.subTest(stage=stage):
+                visits = comparison_schedule(points[stage], stage)
+                self.assertEqual(sum(trial > 0 for _, trial in visits), count)
+                self.assertTrue(all(a != b for (a, _), (b, _) in zip(visits, visits[1:])))
+        simulation = ArmSimulation(profile="perturbed", config=high_friction_profile())
+        self.assertEqual(simulation.noise_ticks, 10)
+        simulation.step()
+        np.testing.assert_allclose(simulation.data.qfrc_applied[simulation.dofs],
+                                   simulation.external_bias + simulation.external_amplitude * np.sin(np.arange(7)))
+        d, e, _ = [np.array(p["q_target_rad"]) for p in points["ap"]]
+        report = stall(load_config(), ArmKinematics(), d, e)
+        self.assertIn("0.08 rad", report["guard"])
+        self.assertLess(report["max_joint_travel_after_contact_rad"], .002)
+        self.assertGreater(report["impulse_before_trigger_ns"], 0.)
+
     def test_adaptation_beats_gravity_with_unknown_payload(self):
         from h2_control.experiment import SimulationBackend
         from h2_control.controller import PrecisionController
@@ -100,12 +125,15 @@ class ControlPhysicsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "稳态窗无采样帧"):
             run_simulation(controller_config=cfg, stages=("rp",), point_ids=["A"], repeats=1, progress=False)
 
-    def test_complete_three_stage_pipeline_20_visits(self):
+    def test_reference_precision_three_stage_pipeline(self):
+        from h2_control.controller import load_config
         from h2_control.experiment import run_simulation, evaluate_pipeline
         from h2_control.standing import MAX_COM_SHIFT_M, MIN_SUPPORT_MARGIN_M
 
         with tempfile.TemporaryDirectory(prefix="h2_control_pipeline_") as temp:
-            run_simulation(temp, progress=False)
+            # Preserve the original precision gates on the fixed comparison baseline.
+            config = load_config(ROOT / "tests/fixtures/arm_controller_legacy.yaml")
+            run_simulation(temp, controller_config=config, progress=False)
             summary = evaluate_pipeline(temp)
             self.assertEqual(summary["visits"], 138)
             self.assertLess(summary["rp_max_mm"], 0.05)

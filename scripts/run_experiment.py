@@ -12,11 +12,14 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from h2_accuracy.io_utils import MAX_SETTLE_S, MIN_SETTLE_S, sampling_window
-from h2_control.controller import DEFAULT_REAL_GAIN_SCALE, MODES, load_config, real_gain_scales
+from h2_control.controller import (
+    DEFAULT_REAL_GAIN_SCALE, MODES, PrecisionController, describe_profile, load_config, real_startup_scale, validate_controller_config, validate_gain_scale,
+)
 from h2_control.experiment import (
     STAGES, evaluate_pipeline, preflight, read_waypoints, run_simulation, schedule, select_waypoints,
 )
 from h2_control.model import ArmKinematics
+from h2_control.real import quick_release_duration
 from h2_control.real_session import Leg, checked_path, control_interface, execute_real
 from h2_control.trajectory import plan_approach
 
@@ -53,7 +56,7 @@ def add_real_arguments(p):
     p.add_argument("--estop-file", type=Path, help="文件出现时立即就地释放控制权")
     p.add_argument("--interface", help="覆盖 robot_connection.yaml 中的 PC2 运控网口")
     p.add_argument("--gain-scale", type=float, default=DEFAULT_REAL_GAIN_SCALE,
-                   help="规划速度、接管与积分的基础比例；运行 kp/kd 可由 real_*_scale 配置覆盖（默认 0.5）")
+                   help="规划速度和接管初始增益的比例（默认 0.5）；运行增益直接读取控制配置")
 
 
 def main(argv=None, *, check_stage=None):
@@ -71,6 +74,7 @@ def main(argv=None, *, check_stage=None):
         p.set_defaults(mode="real", stage=check_stage, repeats=1, evaluate=False, physics=None)
     p.add_argument("--points", nargs="+", help="按点名筛选，每个阶段保持点表顺序")
     p.add_argument("--dry-run", action="store_true", help="仅离线预检，不连接机器人")
+    p.add_argument("--profile", help="选择控制配置中的档位")
     p.add_argument("--controller", choices=MODES)
     p.add_argument("--config", type=Path, default=ROOT / "config/arm_controller.yaml")
     p.add_argument("--waypoints", type=Path, default=ROOT / "config/waypoints.json")
@@ -93,7 +97,7 @@ def main(argv=None, *, check_stage=None):
     try:
         data = select_waypoints(read_waypoints(a.waypoints), stages, a.points)
         stages = tuple(stage for stage in stages if data[stage])
-        cfg = load_config(a.config)
+        cfg = load_config(a.config, a.profile)
         try:
             cfg["settle_s"], cfg["window_s"] = sampling_window(cfg, a.dwell_s)
         except ValueError as exc:
@@ -103,6 +107,9 @@ def main(argv=None, *, check_stage=None):
         a.controller = a.controller or cfg.get("mode", "adaptive_precision")
         if cfg["tcp_link"] != data["tcp_link"]:
             raise ValueError("Controller / waypoint TCP mismatch")
+        if cfg.get("profile") == "no_ki" and a.controller not in ("adaptive_precision", "pd_gravity"):
+            raise ValueError("no_ki 档需要保留重力前馈")
+        print(describe_profile(cfg, PrecisionController(a.controller, cfg)), flush=True)
         hand_scale = 1.2
         if a.mode == "sim":
             profile = yaml.safe_load((ROOT / "config/sim_physics.yaml").read_text())["perturbed"]
@@ -113,10 +120,13 @@ def main(argv=None, *, check_stage=None):
             hand_scale = profile["hand_mass_scale"]
         else:
             a.interface = control_interface(a.interface)
-            scale, position, damping, _ = real_gain_scales(cfg, a.gain_scale)
+            scale = real_startup_scale(cfg, a.gain_scale)
+            validate_controller_config(cfg)
+            validate_gain_scale(cfg["max_tracking_error_rad"], "max_tracking_error_rad")
+            quick_release_duration(cfg)
             cfg["velocity"] = (np.asarray(cfg["velocity"]) * scale).tolist()
-            print(f"PC2 运控网口 {a.interface} | 规划速度 {scale:.0%} | "
-                  f"右臂位置增益 {position:.0%} | 右臂阻尼 {damping:.0%}", flush=True)
+            print(f"PC2 运控网口 {a.interface} | 规划速度和接管初始增益 {scale:.0%} | "
+                  "右臂运行增益使用控制配置", flush=True)
 
         if a.mode == "real" or a.dry_run or a.evaluate:
             report = preflight(data, cfg, reset_between_stages=a.mode == "sim", hand_mass_scale=hand_scale,
@@ -133,7 +143,7 @@ def main(argv=None, *, check_stage=None):
                            physics=a.physics, waypoints=a.waypoints, point_ids=a.points, stages=stages,
                            repeats=repeats, check_paths=not a.evaluate)
             if a.evaluate:
-                print(json.dumps(evaluate_pipeline(a.out), indent=2))
+                print(json.dumps(evaluate_pipeline(a.out, rp_repeats=repeats, ap_repeats=repeats), indent=2))
     except (ValueError, OSError, RuntimeError, ImportError, yaml.YAMLError) as exc:
         p.exit(1, f"运行停止 · {exc}\n")
     except KeyboardInterrupt:

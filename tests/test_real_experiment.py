@@ -24,8 +24,8 @@ from h2_accuracy.io_utils import sampling_window
 from h2_control import diagnostics
 from h2_control.controller import load_config
 from h2_control.experiment import STAGES, read_waypoints
-from h2_control.model import ArmKinematics
-from h2_control.real import HELD_JOINTS, ArmFeedback, RealBackend, held_joint_names
+from h2_control.model import ArmKinematics, TAU_MAX
+from h2_control.real import HELD_JOINTS, LEFT_HOLD_KD, LEFT_HOLD_KP, ArmFeedback, RealBackend, held_joint_names
 from h2_control.real_session import (
     Confirmation, ImmediateRelease, Leg, RealLoop, StopRequest, checked_path,
     execute_real, new_run_directory, plan_return, real_geometry, stopping_path,
@@ -87,8 +87,12 @@ class MockUnitree:
         self.last_motor_cmd = command.motor_cmd
         packet = SimpleNamespace(
             t=self.clock, weight=command.motor_cmd[31].q,
+            measured_q=self.q.copy(), measured_dq=self.dq.copy(),
             q=np.array([m.q for m in command.motor_cmd[22:29]]),
             dq=np.array([m.dq for m in command.motor_cmd[22:29]]),
+            tau=np.array([m.tau for m in command.motor_cmd[22:29]]),
+            kp=np.array([m.kp for m in command.motor_cmd[22:29]]),
+            kd=np.array([m.kd for m in command.motor_cmd[22:29]]),
         )
         self.packets.append(packet)
         self.q = packet.q + self.bias
@@ -217,8 +221,7 @@ class RealExperimentTests(unittest.TestCase):
             fake.refresh()
 
         backend = RealBackend("eth0", self.arm, self.cfg, prepare=prepare)
-        gains = np.column_stack((np.r_[np.asarray(self.cfg["kp"]) * .5, 40., 40.],
-                                 np.r_[np.asarray(self.cfg["kd"]) * .5, 2., 2.]))
+        gains = np.column_stack(([*LEFT_HOLD_KP, 40., 40.], [*LEFT_HOLD_KD, 2., 2.]))
         sent = []
 
         def record(_packet):
@@ -403,16 +406,20 @@ class RealExperimentTests(unittest.TestCase):
         self.assertAlmostEqual(float(windows[0]["time_s"]) - rows[0]["time_s"], 2., places=5)
         self.assertNotIn('confirm', {row['phase'] for row in logs})
         info = json.loads((self.folder / 'real_run.json').read_text())
-        np.testing.assert_allclose(info['kp'], np.array(self.cfg['kp']) * self.cfg.get('real_position_scale', .5))
-        np.testing.assert_allclose(info['kd'], np.array(self.cfg['kd']) * self.cfg.get('real_damping_scale', .5))
-        np.testing.assert_allclose(info['ki'], np.array(self.cfg['ki']) * .5 * self.cfg['real_integral_gain_scale'])
+        for field in ('kp', 'kd', 'ki'):
+            np.testing.assert_array_equal(info[field], self.cfg[field])
+        self.assertEqual(info['startup_gain_scale'], .5)
+        self.assertEqual(info['profile'], self.cfg['profile'])
+        self.assertEqual(info['trajectory_speed_scale'], .5)
+        self.assertEqual(info['max_tracking_error_rad'], .08)
+        self.assertEqual(info['quick_release_s'], 1.)
         self.assertTrue(info['integral_during_motion'])
         blend = np.array(ramp)
         self.assertEqual(blend[ramp_frames - 1, 0], 1.)
         right_start = np.array([self.cfg["kp"][0], self.cfg["kd"][0]]) * .5
         right_end = np.array([info["kp"][0], info["kd"][0]])
         np.testing.assert_allclose(blend[:, 1:3], right_start + blend[:, :1] * (right_end - right_start))
-        np.testing.assert_allclose(blend[:, 3:], np.broadcast_to(right_start, (len(blend), 2)))
+        np.testing.assert_allclose(blend[:, 3:], np.broadcast_to([LEFT_HOLD_KP[0], LEFT_HOLD_KD[0]], (len(blend), 2)))
         diagnostic = json.loads((self.folder / diagnostics.SUMMARY_FILENAME).read_text())
         self.assertEqual([(v["point_id"], v["window_frames"]) for v in diagnostic["visits"]], [("A", 100), ("B", 100)])
         self.assert_released(fake)
@@ -620,10 +627,54 @@ class RealExperimentTests(unittest.TestCase):
                 fake.client.DisableArmSDK.assert_called_once_with()
                 if stop_kind != "stale_feedback":
                     self.assert_released(fake, at_home=False)
-                    self.assertAlmostEqual(fake.packets[-1].q[3], raised[0].q[3])
-                    self.assertLess(fake.packets[-1].t - raised[0].t, .2)
+                    release = [p for p in fake.packets if p.t > raised[0].t]
+                    self.assertEqual(len(release), 101)
+                    np.testing.assert_allclose(np.diff([p.t for p in release]), .01, atol=1e-10)
+                    self.assertTrue(np.all(np.diff([p.weight for p in release]) <= 0))
+                    np.testing.assert_allclose([p.q for p in release], np.broadcast_to(raised[0].q, (101, 7)))
+                    np.testing.assert_array_equal([p.dq for p in release], np.zeros((101, 7)))
+                    np.testing.assert_allclose([p.tau for p in release], [self.arm.gravity(p.measured_q) for p in release])
                 if args.estop_file.exists():
                     args.estop_file.unlink()
+
+    def test_fault_release_clamps_gravity_and_skips_hard_limit_or_missing_feedback(self):
+        budget = TAU_MAX * self.cfg["torque_fraction"]
+        for failure in (None, "hard_limit", "stale"):
+            with self.subTest(failure=failure), ExitStack() as sub:
+                fake = MockUnitree(self.initial)
+                fake.install(sub)
+                robot = RealBackend("fake", self.arm, self.cfg)
+                with robot:
+                    last = robot.last_command
+                    last.tau = np.full(7, 1.)
+                    before = len(fake.packets)
+                    if failure == "hard_limit":
+                        fake.q = self.arm.upper.copy()
+                        fake.refresh()
+                    elif failure == "stale":
+                        fake.update = False
+                        fake.sleep(self.cfg["feedback_timeout_s"] + .01)
+                    robot.fault = "Command deadline missed"
+                    with patch.object(self.arm, "gravity", return_value=-2 * budget):
+                        robot.close()
+                    released = fake.packets[before:]
+                    if failure:
+                        self.assertFalse(released)
+                    else:
+                        self.assertEqual(len(released), 101)
+                        np.testing.assert_allclose([p.tau for p in released], np.broadcast_to(-budget, (101, 7)))
+                        self.assertFalse(np.any(released[-1].kd))
+                fake.client.DisableArmSDK.assert_called_once_with()
+
+    def test_reference_tracking_is_checked_before_the_controller_can_clip_the_command(self):
+        zeros = np.zeros(7)
+        controller = Mock(model=self.arm)
+        robot = Mock(last_write=0., q_home=self.initial, feedback=Mock(return_value=ArmFeedback(self.initial, zeros, zeros)))
+        loop = RealLoop(robot, controller, Mock(), None, None, self.cfg, StopRequest())
+        with self.assertRaisesRegex(RuntimeError, r"Reference tracking error: 0\.0810 rad > 0\.08 rad"):
+            loop.send(0., ("rp", "A", 1), "move", self.initial + np.eye(7)[0] * .081, zeros)
+        controller.update.assert_not_called()
+        robot.send.assert_not_called()
 
     def test_diagnostic_failure_preserves_original_motion_fault(self):
         fake = MockUnitree(self.initial)
@@ -684,12 +735,14 @@ class RealExperimentTests(unittest.TestCase):
                 self.assertEqual(sampling_window(cfg), (2., 1.))
                 self.assertFalse(args.no_wait_start)
                 run.reset_mock()
-                sys.argv += ["--points", points[0], "--dry-run", "--confirm", "--dwell-s", "5.0"]
+                sys.argv += ["--points", points[0], "--dry-run", "--confirm", "--dwell-s", "5.0", "--profile", "no_ki"]
                 runpy.run_path(str(cli), run_name="__main__")
                 run.assert_not_called()
                 preflight_data = offline.call_args.args[0]
                 self.assertEqual([r["point_id"] for r in preflight_data[stage]], points[:1])
                 self.assertEqual(sampling_window(offline.call_args.args[1]), (4., 1.))
+                self.assertEqual(offline.call_args.args[1]["profile"], "no_ki")
+                self.assertEqual(offline.call_args.args[1]["ki"], [0] * 7)
         with patch.object(run_experiment, "preflight", return_value={"unique_paths": 2}), patch.object(run_experiment, "run_real") as run:
             run_experiment.main(["--mode", "real", "--stage", "demo", "--repeats", "1",
                                  "--points", "D", "A", "--confirm", "--out", str(self.folder)])
@@ -697,6 +750,19 @@ class RealExperimentTests(unittest.TestCase):
             self.assertTrue(args.confirm)
             self.assertEqual((stages, repeats), (("rp", "ap"), 1))
             self.assertEqual([r["point_id"] for r in data["rp"] + data["ap"]], ["A", "D"])
+
+    def test_simulation_cli_selects_profiles_and_rejects_unknown_name(self):
+        with patch.object(run_experiment, "run_simulation") as run:
+            for profile, mode in (("no_ki", "pd_gravity"), ("with_ki", "adaptive_precision")):
+                run_experiment.main(["--mode", "sim", "--stage", "rp", "--points", "A", "--profile", profile])
+                self.assertEqual(run.call_args.args[1], mode)
+                self.assertEqual(run.call_args.kwargs["controller_config"]["profile"], profile)
+                self.assertIn(f"控制档位 {profile}", self.output.getvalue())
+            run.reset_mock()
+            with patch.object(sys, "stderr", new_callable=io.StringIO) as errors, self.assertRaises(SystemExit):
+                run_experiment.main(["--mode", "sim", "--stage", "rp", "--profile", "unknown"])
+            self.assertIn("无效控制档位", errors.getvalue())
+            run.assert_not_called()
 
     def test_analyze_reports_gravity_residual_and_tracking_without_sdk(self):
         dst = self.folder / "telemetry.csv"

@@ -51,7 +51,8 @@ def read_waypoints(path, tcp_link):
 
 
 def main():
-    p = parser("阶段 3：将动捕刚体转换为胸部系 TCP，比较独立目标（3×20）。")
+    p = parser("阶段 3：将动捕刚体转换为胸部系 TCP，比较独立目标（默认 3×20）。")
+    p.add_argument("--repeats", default=20, type=int, help="每点预期访问次数（默认 20）")
     p.add_argument("--waypoints", required=True, type=Path)
     p.add_argument("--calibration", required=True, type=Path)
     p.add_argument("--offset", required=True, type=Path)
@@ -61,7 +62,7 @@ def main():
     visits = samples(args, "ap")
     record = metadata(args, "ap", visits)
     t = load_calibration(args.calibration, tcp_link, offset, rigid_body=record["rigid_body"])
-    summary = save_accuracy(visits, waypoints["ap"], t, offset, args.out)
+    summary = save_accuracy(visits, waypoints["ap"], t, offset, args.out, repeats=args.repeats)
     save_metadata(record, args.out)
     for row in summary:
         print(f"{row['point_id']}  AP = {row['ap_mm']:.4f} mm, RP = {row['rp_mm']:.4f} mm")

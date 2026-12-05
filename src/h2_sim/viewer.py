@@ -10,7 +10,7 @@ import json
 import time
 import numpy as np
 import mujoco
-from h2_control.controller import PrecisionController, load_config
+from h2_control.controller import PrecisionController, describe_profile, load_config
 from h2_accuracy.io_utils import sampling_window
 from h2_control.experiment import STAGES, read_waypoints, schedule
 from h2_control.model import ArmKinematics, ROOT
@@ -42,12 +42,12 @@ def plan_visits(points, stage, repeats):
 
 
 class Playback:
-    def __init__(self, stage='demo', repeats=20):
+    def __init__(self, stage='demo', repeats=20, profile=None):
         for mesh in ('models/h2/meshes/torso_link.stl', 'models/wuji_hand2/vendor/meshes/right/r_wrist.STL'):
             if not (ROOT / mesh).is_file():
                 raise FileNotFoundError('缺少官方网格，请运行 python3 scripts/tools/fetch_wuji_hand2.py')
         self.plant=ArmSimulation(VISUAL_SCENE, profile='perturbed')
-        self.points=read_waypoints();self.arm=ArmKinematics();self.cfg=load_config()
+        self.points=read_waypoints();self.arm=ArmKinematics();self.cfg=load_config(profile=profile)
         self.visits=plan_visits(self.points,stage,repeats)
         self.controller=PrecisionController(self.cfg['mode'],self.cfg,self.arm)
         self.plant.reset(self.points['initial_q_rad'])
@@ -123,12 +123,14 @@ def decorate(scene, playback, point_radius=.004):
         if g is not None: mujoco.mjv_connector(g,mujoco.mjtGeom.mjGEOM_CAPSULE,.001,a,b)
 
 
-def run(*,stage='demo',speed=1.,loop=False,record=None,snapshot=None,duration=None,fps=30,width=1600,height=1000,repeats=20):
+def run(*,stage='demo',speed=1.,loop=False,record=None,snapshot=None,duration=None,fps=30,width=1600,height=1000,repeats=20,profile=None):
     if not np.isfinite(speed) or speed<=0: raise ValueError('speed must be positive')
     if duration is not None and (not np.isfinite(duration) or duration<=0): raise ValueError('duration must be positive')
     if min(fps,width,height,repeats)<=0: raise ValueError('fps, dimensions and repeats must be positive')
     if loop and (record or snapshot) and duration is None: raise ValueError('Loop recording requires --duration')
-    playback=Playback(stage,repeats);cam=camera();opt=mujoco.MjvOption();opt.geomgroup[3]=0
+    playback = Playback(stage, repeats, profile)
+    print(describe_profile(playback.cfg, playback.controller), flush=True)
+    cam=camera();opt=mujoco.MjvOption();opt.geomgroup[3]=0
     started=time.perf_counter();last_print=-1.;frames=0;final_frame=None
     offscreen=bool(record or snapshot)
     if snapshot and duration is None: duration=8.

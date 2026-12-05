@@ -6,12 +6,30 @@ protections. Never use mocap truth to drive the controller.
 """
 
 from dataclasses import dataclass
+from numbers import Real
 from pathlib import Path
 import threading
 import time
 import numpy as np
 from .model import TAU_MAX, vector
 from .controller import Command, DEFAULT_REAL_GAIN_SCALE, torque_budget, validate_gain_scale
+
+
+def check_reference_tracking(reference, measured, limit_rad):
+    error = float(np.max(abs(reference - measured)))
+    if error > limit_rad:
+        raise RuntimeError(f"Reference tracking error: {error:.4f} rad > {limit_rad:g} rad")
+
+
+def quick_release_duration(config):
+    duration = config.get("quick_release_s", 1.)
+    normal = config["weight_ramp_s"]
+    if isinstance(normal, bool) or not isinstance(normal, Real) or not np.isfinite(normal) or normal <= 0:
+        raise ValueError("weight_ramp_s must be positive and finite")
+    if (isinstance(duration, bool) or not isinstance(duration, Real) or not np.isfinite(duration)
+            or not 0 < duration <= normal):
+        raise ValueError("quick_release_s must be positive and <= weight_ramp_s")
+    return float(duration)
 
 
 class CommandGuard:
@@ -21,6 +39,7 @@ class CommandGuard:
         self.previous = None
         self.margin_deg = config["soft_margin_deg"]
         self.torque_limit = torque_budget(config["torque_fraction"]) + 1e-9
+        self.tracking_limit_rad = validate_gain_scale(config["max_tracking_error_rad"], "max_tracking_error_rad")
 
     def check(self, command, q, dq=None):
         q = vector(q)
@@ -49,7 +68,7 @@ class CommandGuard:
             raise RuntimeError("Feedforward torque limit")
         if dq is not None and np.any(abs(kp * (qd - q) + kd * (vd - vector(dq)) + ff) > self.torque_limit):
             raise RuntimeError("Estimated total torque limit")
-        if max(abs(qd - q)) > c["max_tracking_error_rad"]:
+        if max(abs(qd - q)) > self.tracking_limit_rad:
             raise RuntimeError("Tracking error")
         if (
             self.previous is not None
@@ -63,6 +82,10 @@ RIGHT_ARM = tuple(range(22, 29))
 LEFT_ARM = tuple(range(15, 22))
 HELD_JOINTS = (*LEFT_ARM, 29, 30)
 HELD_TORQUE_LIMITS = (*(.5 * TAU_MAX), 15., 15.)
+# Preserve the left-arm hold used with the 2026-12-04 standing feedback.
+LEFT_HOLD_KP = (149.5, 138., 86.25, 103.5, 51.75, 40.25, 25.875)
+LEFT_HOLD_KD = (16.88999333925, 14.63799422735, 7.88199689165, 9.0079964476,
+                3.37799866785, 1.8015992895, 1.35119946715)
 HELD_DEVIATION_RAD = .035
 MAX_PREFLIGHT_DRIFT_RAD = .005
 STANDING_FSM_IDS = {4, 703}
@@ -167,9 +190,11 @@ class RealBackend(LowStateReader):
         self.stop_count = stop_count
         self.running_gains = running_gains
         self.guard = CommandGuard(model, config)
+        self.quick_release_s = quick_release_duration(config)
         self.hold = None
         self.hold_tau = dict.fromkeys(HELD_JOINTS, 0.)
-        self.hold_gains = {i: (40., 2.) if i >= 29 else (60., 3.) for i in HELD_JOINTS}
+        self.hold_gains = dict(zip(LEFT_ARM, zip(LEFT_HOLD_KP, LEFT_HOLD_KD)))
+        self.hold_gains.update({29: (40., 2.), 30: (40., 2.)})
         self.active = False
         self.enabled = False
         self.release_lock = threading.Lock()
@@ -239,8 +264,6 @@ class RealBackend(LowStateReader):
         if self.running_gains is not None:
             kp, kd = end_gains = tuple(map(vector, self.running_gains))
             self.guard.check(Command(initial.q, initial.dq, kp, kd, initial.tau), feedback.q, feedback.dq)
-        for i, kp, kd in zip(LEFT_ARM, initial.kp, initial.kd):
-            self.hold_gains[i] = float(kp), float(kd)
         check_estop(self.config)
         if self.stop_count():
             raise KeyboardInterrupt("Stopped before Arm SDK takeover")
@@ -318,7 +341,8 @@ class RealBackend(LowStateReader):
 
     def _ramp(self, command, start, end, *, quick=False, end_gains=None):
         period = 1 / self.config["control_hz"]
-        count = max(1, round((.15 if quick else self.config["weight_ramp_s"]) / period))
+        count = max(1, round((self.quick_release_s if quick else self.config["weight_ramp_s"]) / period))
+        budget = torque_budget(self.config["torque_fraction"]) if quick else None
         began = time.monotonic()
         taking_over = end > start
         for i in range(count + 1):
@@ -342,7 +366,15 @@ class RealBackend(LowStateReader):
                 t = i / count
                 s = t**3 * (10 + t * (-15 + 6 * t))
                 applied = command
-                if end_gains is not None:
+                if quick:
+                    if self.model.limit_margin_deg(feedback.q) <= 0:
+                        return
+                    gravity = np.clip(self.model.gravity(feedback.q), -budget, budget)
+                    pd = command.kp * (command.q - feedback.q) - command.kd * feedback.dq
+                    remaining = budget - abs(gravity)
+                    scale = np.minimum(1., remaining / np.maximum(abs(pd), 1e-12))
+                    applied = Command(command.q, command.dq, command.kp * scale, command.kd * scale, gravity)
+                elif end_gains is not None:
                     kp, kd = end_gains
                     applied = Command(command.q, command.dq, (1 - s) * command.kp + s * kp,
                                       (1 - s) * command.kd + s * kd, command.tau)
@@ -355,7 +387,7 @@ class RealBackend(LowStateReader):
                 time.sleep(max(0., began + (i + 1) * period - time.monotonic()))
 
     def _quick_release(self):
-        if self.fault and self.fault.startswith("Unsupported/unreadable H2 FSM"):
+        if self.fault and self.fault.startswith(("Unsupported/unreadable H2 FSM", "Feedback hard limit")):
             return
         try:
             feedback = self.feedback()
@@ -364,7 +396,7 @@ class RealBackend(LowStateReader):
         except (RuntimeError, TimeoutError, ValueError):
             return  # Unreliable feedback: let firmware take over immediately.
         last = self.last_command
-        hold = Command(feedback.q, np.zeros(7), last.kp, last.kd, last.tau)
+        hold = Command(feedback.q, np.zeros(7), last.kp, last.kd, np.zeros(7))
         self._ramp(hold, self.weight, 0., quick=True)
 
     def _watchdog(self):

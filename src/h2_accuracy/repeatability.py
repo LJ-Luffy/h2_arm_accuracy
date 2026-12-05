@@ -29,7 +29,9 @@ def rp_statistics(positions_m):
     return stats
 
 
-def group_trials(visits, stage):
+def group_trials(visits, stage, *, repeats=20):
+    if type(repeats) is not int or repeats < 2:
+        raise ValueError("repeats must be an integer >= 2")
     groups = {}
     for visit in visits:
         if visit.stage == stage:
@@ -38,8 +40,8 @@ def group_trials(visits, stage):
         raise ValueError(f"{stage}: expected exactly 3 points, found {len(groups)}")
     for name, group in groups.items():
         group.sort(key=lambda v: v.trial)
-        if [v.trial for v in group] != list(range(1, 21)):
-            raise ValueError(f"{stage}/{name}: need one valid arrival per trial 1..20")
+        if [v.trial for v in group] != list(range(1, repeats + 1)):
+            raise ValueError(f"{stage}/{name}: need one valid arrival per trial 1..{repeats}")
     return groups
 
 
@@ -61,14 +63,14 @@ def plot_axes(rows, field, ylabel, path):
         ax.set_ylabel(f"{axis.upper()} {ylabel} (mm)")
         ax.grid(alpha=0.25)
     axes[0].legend()
-    axes[-1].set(xlabel="Arrival", xticks=list(range(1, 21)))
+    axes[-1].set(xlabel="Arrival", xticks=sorted({row['trial'] for row in rows}))
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
 
-def evaluate_repeatability(visits):
+def evaluate_repeatability(visits, *, repeats=20):
     summary, rows = [], []
-    for name, group in group_trials(visits, "rp").items():
+    for name, group in group_trials(visits, "rp", repeats=repeats).items():
         p = np.array([v.position for v in group])
         summary.append({"point_id": name, **rp_statistics(p)})
         for v, delta in zip(group, (p - p.mean(axis=0)) * 1000):
@@ -80,8 +82,8 @@ def evaluate_repeatability(visits):
     return summary, rows
 
 
-def save_repeatability(visits, out):
-    summary, rows = evaluate_repeatability(visits)
+def save_repeatability(visits, out, *, repeats=20):
+    summary, rows = evaluate_repeatability(visits, repeats=repeats)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     write_table(out / "rp_summary.csv", summary)

@@ -337,7 +337,7 @@ def settling_time(times, errors, band_mm):
 
 def run_simulation(
     out=None,
-    mode="adaptive_precision",
+    mode=None,
     *,
     controller_config=None,
     physics=None,
@@ -346,6 +346,7 @@ def run_simulation(
     repeats=20,
     stages=STAGES,
     include_initial=None,
+    visit_schedule=None,
     check_paths=False,
     progress=True,
 ):
@@ -353,6 +354,7 @@ def run_simulation(
     data = select_waypoints(read_waypoints(waypoints), stages, point_ids)
     stages = tuple(stage for stage in stages if data[stage])
     cfg = load_config() if controller_config is None else controller_config
+    mode = mode or cfg.get("mode", "adaptive_precision")
     settle, window = sampling_window(cfg)
     dwell = settle + window
     if cfg["tcp_link"] != data["tcp_link"]:
@@ -393,7 +395,8 @@ def run_simulation(
     for stage in stages:
         backend.reset(data["initial_q_rad"])
         controller = PrecisionController(mode, cfg, arm)
-        visits = schedule(data[stage], stage, repeats, include_initial=include_initial)
+        visits = (schedule(data[stage], stage, repeats, include_initial=include_initial)
+                  if visit_schedule is None else visit_schedule(data[stage], stage))
         visit_count = sum(trial > 0 for _, trial in visits)
         completed = 0
         tick = 0
@@ -436,6 +439,8 @@ def run_simulation(
                 errors = []
                 motion_errors = []
                 hold_positions = []
+                window_joint_positions = []
+                window_joint_speeds = []
                 hold_times = []
                 window_errors = []
                 window_angles = []
@@ -492,6 +497,8 @@ def run_simulation(
                                 overshoot = max(overshoot, signed_mm)
                             if in_window:
                                 hold_positions.append(truth[:3, 3])
+                                window_joint_positions.append(q_truth)
+                                window_joint_speeds.append(plant.data.qvel[plant.dofs].copy())
                             if is_trace:
                                 q_ref, dq_ref, _ = path.sample(k * backend.dt)
                                 ref_error = np.linalg.norm(arm.fk(q_ref)[:3, 3] - target[:3, 3]) * 1000
@@ -519,6 +526,8 @@ def run_simulation(
                     visit.update(
                         max_hold_error_mm=float(max(errors)),
                         steady_peak_to_peak_mm=float(np.max(np.ptp(hold_positions, axis=0)) * 1000),
+                        steady_joint_peak_to_peak_rad=np.ptp(window_joint_positions, axis=0).tolist(),
+                        steady_joint_speed_rms_rad_s=np.sqrt(np.mean(np.square(window_joint_speeds), axis=0)).tolist(),
                         saturated_updates=saturation_count,
                         terminal_tangent_overshoot_mm=float(overshoot),
                         simulated_rebound_after_tcp_within_50mm_mm=1000 * near_target_rebound_m(motion_errors),
@@ -595,11 +604,21 @@ def run_simulation(
     return report
 
 
-def evaluate_pipeline(out):
+def evaluate_pipeline(out, *, rp_repeats=20, ap_repeats=20):
     out = Path(out).resolve()
     result = out / "evaluation"
     report = json.loads((out / "run.json").read_text())
     settle, window = sampling_window(report["controller_config"])
+    calibration_events = out / "calib/events.csv"
+    if any(v["stage"] == "calib" and v["trial"] > 1 for v in report["visits"]):
+        # Stress revisits are measured independently and do not reweight the external calibration.
+        result.mkdir(exist_ok=True)
+        with calibration_events.open(newline="") as source, (result / "calib_first_pass.csv").open("w", newline="") as dest:
+            reader = csv.DictReader(source)
+            output = csv.DictWriter(dest, reader.fieldnames)
+            output.writeheader()
+            output.writerows(row for row in reader if row["trial"] == "1")
+        calibration_events = result / "calib_first_pass.csv"
 
     def run(script, args):
         p = subprocess.run(
@@ -621,7 +640,7 @@ def evaluate_pipeline(out):
             "--mocap",
             out / stage / "mocap.csv",
             "--events",
-            out / stage / "events.csv",
+            calibration_events if stage == "calib" else out / stage / "events.csv",
             "--out",
             result / stage,
             "--settle-s", settle,
@@ -636,6 +655,8 @@ def evaluate_pipeline(out):
                 "--offset",
                 out / "offset.yaml",
             ]
+        else:
+            args += ["--repeats", rp_repeats if stage == "rp" else ap_repeats]
         if stage == "ap":
             args += [
                 "--waypoints",

@@ -9,6 +9,7 @@ sys.path.insert(0,str(ROOT/'src'))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--profile', help='选择控制配置中的档位')
     p.add_argument('--stage',choices=['demo','rp','calib','ap','all'],default='demo')
     p.add_argument('--speed',type=float,default=1.)
     p.add_argument('--loop',action='store_true')

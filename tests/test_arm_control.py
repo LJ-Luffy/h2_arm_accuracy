@@ -369,6 +369,26 @@ class ControllerTests(unittest.TestCase):
                 else np.zeros(7),
             )
 
+    def test_profiles_and_zero_integral_pd_with_gravity(self):
+        with_ki = load_config(profile="with_ki")
+        no_ki = load_config(profile="no_ki")
+        self.assertEqual(with_ki["profile"], "with_ki")
+        self.assertTrue(all(k > 0 for k in with_ki["ki"]))
+        self.assertEqual(no_ki["profile"], "no_ki")
+        self.assertEqual(no_ki["mode"], "pd_gravity")
+        self.assertNotIn("low_speed_compensation", no_ki)
+        self.assertNotIn("profiles", no_ki)
+        c = PrecisionController(no_ki["mode"], no_ki, self.model)
+        zero = np.zeros(7)
+        for _ in range(250):
+            command = c.update(self.q, zero, self.q + .001, zero, .01)
+        np.testing.assert_array_equal(c.ki, zero)
+        np.testing.assert_array_equal(c.disturbance, zero)
+        np.testing.assert_array_equal(c.low_speed_ff, zero)
+        np.testing.assert_allclose(command.tau, self.model.gravity(self.q))
+        with self.assertRaisesRegex(ValueError, "无效控制档位"):
+            load_config(profile="invalid")
+
     def test_velocity_feedforward(self):
         c = PrecisionController("pd_tuned")
         v = np.ones(7) * 0.01
@@ -429,7 +449,7 @@ class ControllerTests(unittest.TestCase):
         cfg = {**self.cfg, "kp": [*self.cfg["kp"][:6], 0.], "torque_fraction": .1}
         controller = PrecisionController("pd_tuned", cfg)
         velocity = np.zeros(7)
-        velocity[-1] = -.5
+        velocity[-1] = -2 * controller.budget[-1] / controller.kd[-1]
         command = controller.update(self.q, velocity, self.q, np.zeros(7), .01)
         np.testing.assert_array_equal(command.q, self.q)
         self.assertAlmostEqual(command.kd[-1] * (command.dq[-1] - velocity[-1]), controller.budget[-1])
@@ -437,10 +457,17 @@ class ControllerTests(unittest.TestCase):
     def test_bad_configuration(self):
         for change in (
             {"kp": [1e5] * 7},
+            {"kp": [*self.cfg["kp_max"][:6], self.cfg["kp_max"][-1] + .01]},
+            {"kd": [self.cfg["kd_max"][0] + .01, *self.cfg["kd_max"][1:]]},
             {"torque_fraction": 1.0},
             {"kd": [-1] * 7},
+            {"ki": [np.nan] * 7},
+            {"ki": [1.] * 6},
+            {"ki": [True] * 7},
             {"adapt_velocity_rad_s": 0},
             {"integral_leak_per_s": float("nan")},
+            {"low_speed_compensation": {**self.cfg["low_speed_compensation"], "limit_nm": TAU_MAX}},
+            {"low_speed_compensation": {**self.cfg["low_speed_compensation"], "transition_rad": 0.}},
         ):
             cfg = dict(self.cfg)
             cfg.update(change)
@@ -448,6 +475,21 @@ class ControllerTests(unittest.TestCase):
                 PrecisionController(config=cfg)
         with self.assertRaises(ValueError):
             PrecisionController("other")
+
+    def test_low_speed_compensation_is_bounded_and_resettable(self):
+        controller = PrecisionController()
+        zeros = np.zeros(7)
+        controller.update(self.q, zeros, self.q + 1e-7, zeros, .01)
+        np.testing.assert_array_equal(controller.low_speed_ff, zeros)
+        for _ in range(80):
+            controller.update(self.q, zeros, self.q + .001, zeros, .01)
+        limit = self.cfg["low_speed_compensation"]["limit_nm"]
+        np.testing.assert_allclose(controller.low_speed_ff, limit, atol=1e-6)
+        for _ in range(100):
+            controller.update(self.q, zeros, self.q + .001, np.full(7, .4), .01)
+        np.testing.assert_allclose(controller.low_speed_ff, zeros, atol=1e-6)
+        controller.reset()
+        np.testing.assert_array_equal(controller.filtered_velocity_error, zeros)
 
     def test_finite_command_inputs(self):
         c = PrecisionController()
@@ -487,8 +529,23 @@ class HardwareSafetyTests(unittest.TestCase):
             g.check(c, self.q)
 
     def test_guard_tracking_error(self):
-        with self.assertRaises(RuntimeError):
-            CommandGuard(self.model, self.cfg).check(self.command(), self.q + 0.2)
+        CommandGuard(self.model, self.cfg).check(self.command(), self.q + .079)
+        with self.assertRaisesRegex(RuntimeError, "Tracking error"):
+            CommandGuard(self.model, self.cfg).check(self.command(), self.q + .081)
+        for key, message in (("kp", "Gain limit"), ("kd", "Gain limit")):
+            command = self.command()
+            setattr(command, key, np.asarray(self.cfg[f"{key}_max"]) + .001)
+            with self.assertRaisesRegex(RuntimeError, message):
+                CommandGuard(self.model, self.cfg).check(command, self.q)
+
+    def test_release_duration_and_tracking_limit_require_finite_values(self):
+        cfg = dict(self.cfg)
+        cfg.pop("quick_release_s")
+        self.assertEqual(RealBackend("fake", self.model, cfg).quick_release_s, 1.)
+        for key in ("quick_release_s", "max_tracking_error_rad"):
+            for invalid in (True, "0.1", np.nan, np.inf, 0., -.1, 3.):
+                with self.subTest(key=key, invalid=invalid), self.assertRaisesRegex(ValueError, key):
+                    RealBackend("fake", self.model, {**cfg, key: invalid})
 
     def test_guard_checks_complete_torque_with_measured_velocity(self):
         command = self.command()

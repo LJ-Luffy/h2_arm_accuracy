@@ -76,15 +76,15 @@ def recommendations(joints, visits, settle, load_fit):
         overshoot = joint["max_overshoot_rad"] or 0.
         p2p = joint["steady_peak_to_peak_rad"] or 0.
         residual = joint["max_abs_static_tau_est_minus_g_nm"] or 0.
-        integral = joint["max_abs_static_tau_ff_minus_g_nm"] or 0.
+        compensation = joint["max_abs_static_tau_ff_minus_g_nm"] or 0.
         if peak >= 60:
             advice.append(f"{name} 峰值力矩为 URDF 峰值的 {peak:.1f}%。先降低增益或速度，复查负载与线缆。")
         elif overshoot > .002 or p2p > .002:
             advice.append(f"{name} 有过冲或稳态抖动。检查间隙和摩擦，单独小幅增加 kd，必要时降低 kp 或 ki，再复测同一阶段。")
         elif tracking > .01:
             advice.append(f"{name} 运动跟踪偏差超过 0.01 rad 且力矩有余量。可先降低规划速度，或小幅提高 kp 后复测。")
-        if residual > max(.2, .03 * TAU_MAX[joint["joint"] - 1]) or integral > .3:
-            advice.append(f"{name} 保持时重力残差或积分补偿偏大。先核对 tau_est 符号、重力方向和称重。"
+        if residual > max(.2, .03 * TAU_MAX[joint["joint"] - 1]) or compensation > .3:
+            advice.append(f"{name} 保持时重力残差或前馈补偿偏大。先核对 tau_est 符号、重力方向和称重。"
                           "若模型已匹配且静差仍持续，再小幅调整 ki 并检查振荡。")
     if load_fit and load_fit["explained_fraction"] > .6 and abs(load_fit["delta_mass_proxy_kg"]) > .03:
         advice.append(f"跨姿态残差的等效质量拟合为 Δm {load_fit['delta_mass_proxy_kg']:+.3f} kg。"
@@ -153,7 +153,7 @@ def analyze(directory):
                   max_interval_ms=float(intervals.max() * 1000) if intervals.size else None,
                   intervals_over_1_5_periods=int(np.count_nonzero(intervals > 1.5 * target_period)))
     visits = []
-    gravity_means, integral_means, static_refs = [], [], []
+    gravity_means, compensation_means, static_refs = [], [], []
     for label, group in groupby(range(len(labels)), key=labels.__getitem__):
         ix = np.array(list(group))
         ix = ix[considered[ix]]
@@ -198,12 +198,12 @@ def analyze(directory):
         if indices.size:
             g = np.array([arm.gravity(meas) for meas in data["q"][indices]])
             est = (data["tau_est"][indices] - g).mean(axis=0)
-            integral = (data["tau_ff"][indices] - g).mean(axis=0)
+            compensation = (data["tau_ff"][indices] - g).mean(axis=0)
             gravity_means.append(est)
-            integral_means.append(integral)
+            compensation_means.append(compensation)
             static_refs.append(data["q"][indices].mean(axis=0))
             row.update(static_frames=int(indices.size), tau_est_minus_g_nm=est.tolist(),
-                       tau_ff_minus_g_nm=integral.tolist())
+                       tau_ff_minus_g_nm=compensation.tolist())
 
     def axis_max(field, axis):
         values = [v[field][axis] for v in visits if v[field][axis] is not None]
@@ -217,9 +217,9 @@ def analyze(directory):
              motion_peak_torque_percent=motion_peak[i],
              motion_velocity_error_rms_rad_s=velocity_rms[i],
              static_tau_est_minus_g_nm=static_stat(gravity_means, np.mean, i),
-             static_tau_ff_minus_g_nm=static_stat(integral_means, np.mean, i),
+             static_tau_ff_minus_g_nm=static_stat(compensation_means, np.mean, i),
              max_abs_static_tau_est_minus_g_nm=static_stat(gravity_means, lambda x: np.max(abs(x)), i),
-             max_abs_static_tau_ff_minus_g_nm=static_stat(integral_means, lambda x: np.max(abs(x)), i),
+             max_abs_static_tau_ff_minus_g_nm=static_stat(compensation_means, lambda x: np.max(abs(x)), i),
              max_overshoot_rad=axis_max("overshoot_rad", i), max_settling_s=axis_max("settling_s", i),
              unsettled_visits=sum(v["window_frames"] > 0 and v["settling_s"][i] is None for v in visits),
              steady_peak_to_peak_rad=axis_max("steady_peak_to_peak_rad", i))
@@ -255,6 +255,7 @@ def format_report(result):
              f"超过 1.5 个周期的间隔 {timing['intervals_over_1_5_periods']} 个。", "",
              "速度偏差 RMS 为运动段 sqrt(mean((dq_meas − dq_des)²))，包含速度测量噪声。"
              "在同一路径、速度与采样率下，结合时序和现场观察判断运动波动。", "",
+             "前馈减去模型重力后的差值包含积分及启用时的低速补偿。", "",
              "| 轴 | 实测−重力 N·m | 前馈−重力 N·m | 最大运动误差 rad | 速度偏差 RMS rad/s | 运动力矩 % | 整段力矩 % |"
              " 超调 rad | 最慢收敛 s | 未收敛次数 | 稳态峰峰值 rad |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]

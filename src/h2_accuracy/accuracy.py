@@ -35,10 +35,10 @@ def _measured_tcp(visit, T_torso_world, T_rb_tcp):
     return T_torso_world[:3, :3] @ p + T_torso_world[:3, 3], observed
 
 
-def evaluate_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb):
+def evaluate_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb, *, repeats=20):
     T_torso_world = validate_transform(T_torso_world, "T_torso_world")
     T_rb_tcp = np.linalg.inv(validate_transform(T_tcp_rb, "T_tcp_rb"))
-    groups = group_trials(visits, "ap")
+    groups = group_trials(visits, "ap", repeats=repeats)
     if (not isinstance(waypoints_ap, list)
             or any(not isinstance(w, dict) or not isinstance(w.get('point_id'), str)
                    or not w['point_id'] for w in waypoints_ap)):
@@ -91,8 +91,8 @@ def evaluate_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb):
     return summary, rows, distances
 
 
-def save_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb, out):
-    summary, rows, distances = evaluate_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb)
+def save_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb, out, *, repeats=20):
+    summary, rows, distances = evaluate_accuracy(visits, waypoints_ap, T_torso_world, T_tcp_rb, repeats=repeats)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     write_table(out / "ap_summary.csv", summary)

@@ -22,11 +22,11 @@ from scipy.spatial.transform import Rotation
 
 from h2_accuracy.io_utils import sampling_window
 from . import diagnostics
-from .controller import PrecisionController, real_gain_scales
+from .controller import PrecisionController, real_startup_scale
 from .experiment import STAGES, path_metrics, settling_time, writer
 from .geometry import SafetyGeometry
 from .model import MODEL, ROOT, TAU_MAX
-from .real import RealBackend, check_estop
+from .real import RealBackend, check_estop, check_reference_tracking, quick_release_duration
 from .standing import (
     MIN_SUPPORT_MARGIN_M, REAL_MAX_COM_SHIFT_M, REAL_MIN_SUPPORT_FLOOR_M, REAL_SUPPORT_ENTRY_SLACK_M,
     StandingGeometry,
@@ -311,8 +311,7 @@ class RealLoop:
 
     def send(self, now, label, phase, qd, vd):
         feedback = self.robot.feedback()
-        if np.max(abs(qd - feedback.q)) > self.cfg["max_tracking_error_rad"]:
-            raise RuntimeError("Reference tracking error")
+        check_reference_tracking(qd, feedback.q, self.cfg["max_tracking_error_rad"])
         frames = self.controller.model.frames(feedback.q)[0]
         for load in (self.geo.standing, self.heavy):
             _, _, shift, support = load.metrics(feedback.q, frames)
@@ -495,11 +494,10 @@ def execute_real(args, arm, cfg, initial, make_legs):
     """Prepare against measured held joints before enabling, then own the full SDK session."""
     if cfg["control_hz"] != 100:
         raise ValueError("实机控制配置须使用 100 Hz")
-    gain_scale, position_scale, damping_scale, integral_scale = real_gain_scales(cfg, args.gain_scale)
+    gain_scale = real_startup_scale(cfg, args.gain_scale)
     cfg = {**cfg, "startup_gain_scale": gain_scale, "estop_file": args.estop_file}
     check_estop(cfg)
-    controller = PrecisionController(args.controller, cfg, arm, gain_scale, position_scale=position_scale,
-                                     damping_scale=damping_scale, integral_scale=integral_scale)
+    controller = PrecisionController(args.controller, cfg, arm)
     settle, window = sampling_window(cfg)
     wait_start = not getattr(args, "no_wait_start", False)
     confirm_points = getattr(args, "confirm", False)
@@ -523,11 +521,12 @@ def execute_real(args, arm, cfg, initial, make_legs):
         if wait_start and (not legs or legs[0].label != ("transfer", "initial", 0)):
             raise ValueError("实机起始确认需要先转入 initial_q")
         setup.update(geo=geo, heavy=heavy, legs=legs)
-        metadata = dict(controller=args.controller, gain_scale=gain_scale, control_hz=cfg["control_hz"],
-                        position_scale=position_scale, damping_scale=damping_scale,
-                        integral_gain_scale=np.asarray(cfg.get("real_integral_gain_scale", 1.)).tolist(),
+        metadata = dict(profile=cfg.get("profile", "legacy"), controller=args.controller, startup_gain_scale=gain_scale, trajectory_speed_scale=gain_scale,
+                        control_hz=cfg["control_hz"], max_tracking_error_rad=cfg["max_tracking_error_rad"],
+                        quick_release_s=quick_release_duration(cfg),
                         integral_during_motion=True,
                         kp=controller.kp.tolist(), kd=controller.kd.tolist(), ki=controller.ki.tolist(),
+                        low_speed_compensation=cfg.get("low_speed_compensation"),
                         velocity_rad_s=np.asarray(cfg["velocity"]).tolist(),
                         acceleration_rad_s2=np.asarray(cfg["acceleration"]).tolist(),
                         settle_s=settle, window_s=window, dwell_s=settle + window, q_home_rad=q.tolist(),
