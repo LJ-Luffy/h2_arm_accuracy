@@ -36,17 +36,17 @@
 
 固定零位站姿下，腕内 TCP 的几何下界为 **1.0247 m**。低位点靠近台面前沿的身体侧，给手掌和指尖留出净空。[正式点表](config/waypoints.json) · [选点及三阶段结果](docs/手臂控制与选点说明.md)
 
-### 实验室 121 无线连接
+### 实机连接配置
 
-操作电脑接入 **`AIchem_bot`**，Wi-Fi 密码为 `REDACTED_LOCAL_CREDENTIAL`，网关为 `192.168.203.1`。
+公开仓库提供无密码的[连接配置模板](config/robot_connection.example.yaml)。首次部署时复制为本机配置，再填写现场 Wi-Fi、PC2/PC3 地址和登录信息：
 
-| 板卡 | 无线地址 | 机内有线 | SSH 登录 | SSH 密码 |
-| --- | --- | --- | --- | --- |
-| PC1（运控） | — | `192.168.123.161` | — | — |
-| **PC2（本项目）** | **`192.168.203.96/24`** | `eth0` · `192.168.123.162` | `unitree@192.168.203.96` | `REDACTED_LOCAL_CREDENTIAL` |
-| PC3（Thor） | `192.168.203.86/24` | `eth10` · `192.168.123.163` | `unitree@192.168.203.86` | REDACTED_LOCAL_CREDENTIAL |
+```bash
+cp -n config/robot_connection.example.yaml config/robot_connection.yaml
+```
 
-[连接配置](config/robot_connection.yaml) · [同步、运行与回传命令](#实机无线操作)
+`config/robot_connection.yaml` 已加入 `.gitignore`，保留在本机，不提交到 GitHub。未创建本机配置时，运控程序读取模板中的默认网口 `eth0`，也可使用 `--interface` 显式指定。
+
+下方无线操作中的地址是原实验工位的示例，部署时替换为现场地址。[同步、运行与回传命令](#实机无线操作)
 
 ## 仿真快速上手
 

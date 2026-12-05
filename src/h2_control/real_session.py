@@ -81,7 +81,10 @@ def terminal_message(*args, **kwargs):
 
 def control_interface(interface=None):
     if interface is None:
-        connection = yaml.safe_load((ROOT / "config/robot_connection.yaml").read_text(encoding="utf-8"))
+        connection_path = ROOT / "config/robot_connection.yaml"
+        if not connection_path.exists():
+            connection_path = ROOT / "config/robot_connection.example.yaml"
+        connection = yaml.safe_load(connection_path.read_text(encoding="utf-8"))
         interface = connection["boards"]["pc2"]["control_interface"]
     if not isinstance(interface, str) or not interface.strip():
         raise ValueError("请设置 PC2 运控网口或用 --interface 指定")

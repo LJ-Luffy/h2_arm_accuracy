@@ -1,0 +1,23 @@
+# 复制为 robot_connection.yaml 后填写现场信息；本机配置已加入 .gitignore。
+# 机内有线地址为示例，Wi-Fi 和 SSH 密码不随项目发布。
+wifi:
+  ssid: YOUR_WIFI_SSID
+  password: ""
+  gateway: 192.168.203.1
+
+boards:
+  pc1:
+    wired_ip: 192.168.123.161
+  pc2:
+    wireless_cidr: YOUR_PC2_WIFI_IP/24
+    wired_ip: 192.168.123.162
+    control_interface: eth0
+    ssh_user: unitree
+    ssh_password: ""
+    remote_dir: ~/h2_arm_accuracy
+  pc3:
+    wireless_cidr: YOUR_PC3_WIFI_IP/24
+    wired_ip: 192.168.123.163
+    wired_interface: eth10
+    ssh_user: unitree
+    ssh_password: ""

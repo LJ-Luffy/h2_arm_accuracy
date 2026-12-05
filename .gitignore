@@ -18,3 +18,9 @@ data/results/*
 /models/wuji_hand2/vendor/
 /models/h2/meshes/
 MUJOCO_LOG.TXT
+
+# 本机网络与登录凭据；公开仓库仅提供无密码模板。
+/config/robot_connection.yaml
+.env
+.env.*
+!.env.example
